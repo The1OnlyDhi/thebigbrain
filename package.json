@@ -1,0 +1,53 @@
+{
+  "name": "thebigbrain",
+  "version": "0.1.0",
+  "description": "Cross-session memory brain for OpenCode — learns your taste, domain knowledge, and workflow vibes",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "bin": {
+    "brain": "./dist/cli/index.js"
+  },
+  "scripts": {
+    "build": "tsc",
+    "dev": "tsx watch src/index.ts",
+    "lint": "eslint src --ext .ts",
+    "format": "prettier --write \"src/**/*.ts\"",
+    "test": "tsx --test",
+    "test:watch": "tsx --watch --test",
+    "config:validate": "tsx src/config/validate.ts",
+    "cli": "tsx src/cli/index.ts",
+    "prepare": "husky install"
+  },
+  "keywords": [
+    "opencode",
+    "memory",
+    "context",
+    "session",
+    "brain",
+    "learning"
+  ],
+  "author": "The1OnlyDhi",
+  "license": "MIT",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "dependencies": {
+    "@google/generative-ai": "^0.15.0",
+    "chalk": "^5.3.0",
+    "commander": "^12.1.0",
+    "front-matter": "^4.0.2",
+    "glob": "^11.0.0",
+    "js-yaml": "^4.1.0",
+    "zod": "^3.23.8"
+  },
+  "devDependencies": {
+    "@types/js-yaml": "^4.0.9",
+    "@types/node": "^22.5.0",
+    "eslint": "^9.10.0",
+    "husky": "^9.1.6",
+    "prettier": "^3.3.3",
+    "tsx": "^4.19.0",
+    "typescript": "^5.6.0"
+  }
+}

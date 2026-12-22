@@ -1,0 +1,100 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "required": ["version", "storage", "privacy", "llm", "hooks", "extraction", "projects", "contextInjection"],
+  "properties": {
+    "version": { "type": "integer", "minimum": 1 },
+    "storage": {
+      "type": "object",
+      "required": ["rootPath", "maxSessionLogs", "maxSessionAgeDays"],
+      "properties": {
+        "rootPath": { "type": "string" },
+        "maxSessionLogs": { "type": "integer", "minimum": 100, "maximum": 10000 },
+        "maxSessionAgeDays": { "type": "integer", "minimum": 30, "maximum": 3650 }
+      }
+    },
+    "privacy": {
+      "type": "object",
+      "required": ["enabled", "patterns", "customPatterns"],
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "patterns": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["name", "pattern", "replacement"],
+            "properties": {
+              "name": { "type": "string" },
+              "pattern": { "type": "string" },
+              "replacement": { "type": "string" }
+            }
+          }
+        },
+        "customPatterns": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["name", "pattern", "replacement"],
+            "properties": {
+              "name": { "type": "string" },
+              "pattern": { "type": "string" },
+              "replacement": { "type": "string" }
+            }
+          }
+        }
+      }
+    },
+    "llm": {
+      "type": "object",
+      "required": ["provider", "model", "apiKeyEnv", "temperature", "maxTokens", "timeoutMs"],
+      "properties": {
+        "provider": { "type": "string", "enum": ["google", "openai", "anthropic"] },
+        "model": { "type": "string" },
+        "apiKeyEnv": { "type": "string" },
+        "temperature": { "type": "number", "minimum": 0, "maximum": 2 },
+        "maxTokens": { "type": "integer", "minimum": 100, "maximum": 8000 },
+        "timeoutMs": { "type": "integer", "minimum": 5000, "maximum": 120000 }
+      }
+    },
+    "hooks": {
+      "type": "object",
+      "required": ["enabled", "sessionStartTimeoutMs", "sessionEndTimeoutMs"],
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "sessionStartTimeoutMs": { "type": "integer", "minimum": 1000, "maximum": 30000 },
+        "sessionEndTimeoutMs": { "type": "integer", "minimum": 1000, "maximum": 60000 }
+      }
+    },
+    "extraction": {
+      "type": "object",
+      "required": ["enabled", "ruleBased", "llmBased", "minSessionDurationMs", "minCommandsForExtraction"],
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "ruleBased": { "type": "boolean" },
+        "llmBased": { "type": "boolean" },
+        "minSessionDurationMs": { "type": "integer", "minimum": 1000 },
+        "minCommandsForExtraction": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "projects": {
+      "type": "object",
+      "required": ["autoDetect", "detectionMethod", "fallbackToFolderName"],
+      "properties": {
+        "autoDetect": { "type": "boolean" },
+        "detectionMethod": { "type": "string", "enum": ["git-remote", "folder-name", "manual"] },
+        "fallbackToFolderName": { "type": "boolean" }
+      }
+    },
+    "contextInjection": {
+      "type": "object",
+      "required": ["maxTokens", "includeGlobalTaste", "includeProjectContext", "includeGotchas", "includeRecentDecisions"],
+      "properties": {
+        "maxTokens": { "type": "integer", "minimum": 1000, "maximum": 16000 },
+        "includeGlobalTaste": { "type": "boolean" },
+        "includeProjectContext": { "type": "boolean" },
+        "includeGotchas": { "type": "boolean" },
+        "includeRecentDecisions": { "type": "integer", "minimum": 0, "maximum": 20 }
+      }
+    }
+  }
+}

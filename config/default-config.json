@@ -1,0 +1,77 @@
+{
+  "$schema": "./config-schema.json",
+  "version": 1,
+  "storage": {
+    "rootPath": "~/.opencode-brain",
+    "maxSessionLogs": 1000,
+    "maxSessionAgeDays": 365
+  },
+  "privacy": {
+    "enabled": true,
+    "patterns": [
+      {
+        "name": "api-key",
+        "pattern": "(api[_-]?key|apikey|apiKey|apiSecret|access[_-]?token|secret[_-]?key)\\s*[:=]\\s*[\"']?([a-zA-Z0-9_-]{20,})[\"']?",
+        "replacement": "[REDACTED_API_KEY]"
+      },
+      {
+        "name": "password",
+        "pattern": "(password|passwd|pwd)\\s*[:=]\\s*[\"']?([^\"'\\s]{8,})[\"']?",
+        "replacement": "[REDACTED_PASSWORD]"
+      },
+      {
+        "name": "connection-string",
+        "pattern": "(connection[_-]?string|database[_-]?url|db[_-]?url)\\s*[:=]\\s*[\"']?([^\"'\\s]{20,})[\"']?",
+        "replacement": "[REDACTED_CONNECTION_STRING]"
+      },
+      {
+        "name": "private-key",
+        "pattern": "-----BEGIN (RSA |EC |DSA |OPENSSH )?PRIVATE KEY-----",
+        "replacement": "[REDACTED_PRIVATE_KEY]"
+      },
+      {
+        "name": "aws-key",
+        "pattern": "AKIA[0-9A-Z]{16}",
+        "replacement": "[REDACTED_AWS_KEY]"
+      },
+      {
+        "name": "generic-token",
+        "pattern": "(token|bearer)\\s*[:=]\\s*[\"']?([a-zA-Z0-9._-]{30,})[\"']?",
+        "replacement": "[REDACTED_TOKEN]"
+      }
+    ],
+    "customPatterns": []
+  },
+  "llm": {
+    "provider": "google",
+    "model": "gemini-1.5-flash",
+    "apiKeyEnv": "GOOGLE_GENERATIVE_AI_API_KEY",
+    "temperature": 0.1,
+    "maxTokens": 2000,
+    "timeoutMs": 30000
+  },
+  "hooks": {
+    "enabled": true,
+    "sessionStartTimeoutMs": 5000,
+    "sessionEndTimeoutMs": 10000
+  },
+  "extraction": {
+    "enabled": true,
+    "ruleBased": true,
+    "llmBased": true,
+    "minSessionDurationMs": 60000,
+    "minCommandsForExtraction": 3
+  },
+  "projects": {
+    "autoDetect": true,
+    "detectionMethod": "git-remote",
+    "fallbackToFolderName": true
+  },
+  "contextInjection": {
+    "maxTokens": 4000,
+    "includeGlobalTaste": true,
+    "includeProjectContext": true,
+    "includeGotchas": true,
+    "includeRecentDecisions": 5
+  }
+}

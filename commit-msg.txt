@@ -1,10 +1,9 @@
-feat: Phase 0 - scaffold TheBigBrain with storage, privacy, project detection, hooks, extractor, CLI
+feat(storage): Phase 1.1 - atomic writes, retry logic, error handling
 
-- Project structure with src/, tests/, scripts/, config/
-- Markdown-based storage with frontmatter (global taste, project context, sessions)
-- Privacy redaction for API keys, passwords, tokens, private keys
-- Project detection via git remote with fallback to folder name
-- SessionStart/SessionEnd hooks with context injection
-- Rule-based + LLM (Google Gemini) extraction
-- CLI commands: init, doctor, show, taste, detect, session-start
-- Unit tests for config, privacy, project-detection
+- Added writeFileAtomic with temp-file + rename for atomic writes
+- Added retry logic (configurable retries, exponential backoff)
+- Added readFileSafe, mkdirSafe with proper error handling
+- Added StorageError class with error codes (NOT_FOUND, READ_FAILED, WRITE_FAILED, MKDIR_FAILED)
+- All write operations now use atomic writes
+- 14 new unit tests for storage error handling
+- All 39 tests pass

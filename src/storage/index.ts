@@ -1,6 +1,6 @@
 /** Markdown-based storage with frontmatter for TheBigBrain */
 
-import { readFileSync, writeFileSync, existsSync, mkdirSync, readdirSync, statSync } from "fs";
+import { readFileSync, writeFileSync, existsSync, mkdirSync, readdirSync, statSync, renameSync, unlinkSync } from "fs";
 import { join, dirname, resolve } from "path";
 import { homedir } from "os";
 import { load, dump } from "js-yaml";
@@ -13,6 +13,85 @@ import { getConfig, resolveStoragePath } from "../config/index.js";
 const __dirname = fileURLToPath(new URL(".", import.meta.url));
 
 const FRONTMATTER_DELIMITER = "---";
+
+/** Storage errors */
+export class StorageError extends Error {
+  constructor(
+    message: string,
+    public readonly code: string,
+    public readonly path?: string,
+    public readonly originalError?: Error
+  ) {
+    super(message);
+    this.name = "StorageError";
+  }
+}
+
+/** Atomic write with retry logic */
+export async function writeFileAtomic(
+  filePath: string,
+  content: string,
+  options: { encoding?: BufferEncoding; retries?: number; retryDelayMs?: number } = {}
+): Promise<void> {
+  const { encoding = "utf-8", retries = 3, retryDelayMs = 50 } = options;
+  const tempPath = `${filePath}.tmp.${process.pid}.${Date.now()}`;
+  const dir = dirname(filePath);
+
+  // Ensure parent directory exists
+  mkdirSafe(dir);
+
+  let lastError: Error | undefined;
+
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    try {
+      // Write to temp file
+      writeFileSync(tempPath, content, encoding);
+      // Atomic rename (POSIX compliant)
+      renameSync(tempPath, filePath);
+      return; // Success
+    } catch (error) {
+      lastError = error instanceof Error ? error : new Error(String(error));
+      // Clean up temp file if exists
+      try { unlinkSync(tempPath); } catch {}
+      
+      if (attempt < retries) {
+        await new Promise(resolve => setTimeout(resolve, retryDelayMs * (attempt + 1)));
+      }
+    }
+  }
+
+  throw new StorageError(
+    `Failed to write file after ${retries + 1} attempts: ${filePath}`,
+    "WRITE_FAILED",
+    filePath,
+    lastError
+  );
+}
+
+/** Safe read with error handling */
+export function readFileSafe(filePath: string, encoding: BufferEncoding = "utf-8"): string {
+  try {
+    return readFileSync(filePath, encoding);
+  } catch (error) {
+    const err = error instanceof Error ? error : new Error(String(error));
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") {
+      throw new StorageError(`File not found: ${filePath}`, "NOT_FOUND", filePath, err);
+    }
+    throw new StorageError(`Failed to read file: ${filePath}`, "READ_FAILED", filePath, err);
+  }
+}
+
+/** Safe mkdir with error handling */
+export function mkdirSafe(dirPath: string): void {
+  try {
+    if (!existsSync(dirPath)) {
+      mkdirSync(dirPath, { recursive: true });
+    }
+  } catch (error) {
+    const err = error instanceof Error ? error : new Error(String(error));
+    throw new StorageError(`Failed to create directory: ${dirPath}`, "MKDIR_FAILED", dirPath, err);
+  }
+}
 
 export class BrainStorage {
   private rootPath: string;
@@ -31,9 +110,7 @@ export class BrainStorage {
 
   private ensureDirectories(): void {
     for (const dir of [this.rootPath, this.projectsPath, this.sessionsPath, this.globalPath]) {
-      if (!existsSync(dir)) {
-        mkdirSync(dir, { recursive: true });
-      }
+      mkdirSafe(dir);
     }
   }
 
@@ -42,15 +119,15 @@ export class BrainStorage {
     const path = join(this.globalPath, "taste.md");
     if (!existsSync(path)) {
       const defaultTaste = this.getDefaultTaste();
-      writeFileSync(path, defaultTaste, "utf-8");
+      await writeFileAtomic(path, defaultTaste);
       return defaultTaste;
     }
-    return readFileSync(path, "utf-8");
+    return readFileSafe(path);
   }
 
   async writeTaste(content: string): Promise<void> {
     const path = join(this.globalPath, "taste.md");
-    writeFileSync(path, content, "utf-8");
+    await writeFileAtomic(path, content);
   }
 
   private getDefaultTaste(): string {
@@ -92,17 +169,17 @@ updatedAt: ${new Date().toISOString()}
     const path = join(this.projectsPath, slug, "context.md");
     if (!existsSync(path)) return null;
 
-    const content = readFileSync(path, "utf-8");
+    const content = readFileSafe(path);
     return this.parseProjectContext(content, slug);
   }
 
   async writeProjectContext(context: ProjectContext): Promise<void> {
     const dir = join(this.projectsPath, context.slug);
-    if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
+    mkdirSafe(dir);
 
     const path = join(dir, "context.md");
     const content = this.serializeProjectContext(context);
-    writeFileSync(path, content, "utf-8");
+    await writeFileAtomic(path, content);
   }
 
   async updateProjectContext(slug: string, updates: Partial<ProjectContext>): Promise<ProjectContext> {
@@ -166,25 +243,25 @@ updatedAt: ${new Date().toISOString()}
   /** Session logs */
   async writeSession(meta: SessionMeta): Promise<void> {
     const path = join(this.sessionsPath, `${meta.id}.json`);
-    writeFileSync(path, JSON.stringify(meta, null, 2), "utf-8");
+    await writeFileAtomic(path, JSON.stringify(meta, null, 2));
   }
 
   async readSession(id: string): Promise<SessionMeta | null> {
     const path = join(this.sessionsPath, `${id}.json`);
     if (!existsSync(path)) return null;
-    return JSON.parse(readFileSync(path, "utf-8"));
+    return JSON.parse(readFileSafe(path));
   }
 
   async listSessions(projectSlug?: string, limit = 50): Promise<SessionMeta[]> {
     const files = readdirSync(this.sessionsPath)
-      .filter(f => f.endsWith(".json"))
+      .filter(f => f.endsWith(".json") && !f.endsWith(".extracted.json"))
       .map(f => join(this.sessionsPath, f))
       .map(f => ({ file: f, mtime: statSync(f).mtimeMs }))
       .sort((a, b) => b.mtime - a.mtime)
       .slice(0, limit);
 
     const sessions = await Promise.all(files.map(async ({ file }) => {
-      const meta = JSON.parse(readFileSync(file, "utf-8"));
+      const meta = JSON.parse(readFileSafe(file));
       if (projectSlug && meta.projectSlug !== projectSlug) return null;
       return meta;
     }));
@@ -195,13 +272,13 @@ updatedAt: ${new Date().toISOString()}
   /** Extracted knowledge */
   async writeExtractedKnowledge(knowledge: ExtractedKnowledge): Promise<void> {
     const path = join(this.sessionsPath, `${knowledge.sessionId}.extracted.json`);
-    writeFileSync(path, JSON.stringify(knowledge, null, 2), "utf-8");
+    await writeFileAtomic(path, JSON.stringify(knowledge, null, 2));
   }
 
   async readExtractedKnowledge(sessionId: string): Promise<ExtractedKnowledge | null> {
     const path = join(this.sessionsPath, `${sessionId}.extracted.json`);
     if (!existsSync(path)) return null;
-    return JSON.parse(readFileSync(path, "utf-8"));
+    return JSON.parse(readFileSafe(path));
   }
 
   private parseFrontmatter(content: string): { attributes: any; body: string } {

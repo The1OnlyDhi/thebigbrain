@@ -1,0 +1,192 @@
+/** Unit tests for storage error handling and atomic writes */
+
+import { describe, it, beforeEach, afterEach } from "node:test";
+import { strict as assert } from "node:assert";
+import { BrainStorage, writeFileAtomic, readFileSafe, mkdirSafe, StorageError } from "../../src/storage/index.js";
+import { join } from "path";
+import { tmpdir } from "os";
+import { mkdirSync, rmSync, writeFileSync, existsSync } from "fs";
+
+describe("storage", () => {
+  let testDir: string;
+  let storage: BrainStorage;
+
+  beforeEach(() => {
+    testDir = join(tmpdir(), `thebigbrain-storage-test-${Date.now()}`);
+    mkdirSync(testDir, { recursive: true });
+    // Override storage path for testing
+    process.env.THEBIGBRAIN_STORAGE_ROOT = testDir;
+    storage = new BrainStorage();
+  });
+
+  afterEach(() => {
+    delete process.env.THEBIGBRAIN_STORAGE_ROOT;
+    try { rmSync(testDir, { recursive: true, force: true }); } catch {}
+  });
+
+  describe("writeFileAtomic", () => {
+    it("writes file atomically", async () => {
+      const filePath = join(testDir, "atomic-test.txt");
+      await writeFileAtomic(filePath, "hello atomic world");
+      assert.ok(existsSync(filePath));
+      const content = readFileSafe(filePath);
+      assert.strictEqual(content, "hello atomic world");
+    });
+
+    it("overwrites existing file atomically", async () => {
+      const filePath = join(testDir, "overwrite-test.txt");
+      await writeFileAtomic(filePath, "version 1");
+      await writeFileAtomic(filePath, "version 2");
+      const content = readFileSafe(filePath);
+      assert.strictEqual(content, "version 2");
+    });
+
+    it("creates parent directories if needed", async () => {
+      const filePath = join(testDir, "nested", "deep", "file.txt");
+      await writeFileAtomic(filePath, "nested content");
+      assert.ok(existsSync(filePath));
+      const content = readFileSafe(filePath);
+      assert.strictEqual(content, "nested content");
+    });
+  });
+
+  describe("readFileSafe", () => {
+    it("reads existing file", () => {
+      const filePath = join(testDir, "read-test.txt");
+      writeFileSync(filePath, "read me");
+      const content = readFileSafe(filePath);
+      assert.strictEqual(content, "read me");
+    });
+
+    it("throws StorageError with NOT_FOUND code for missing file", () => {
+      const filePath = join(testDir, "does-not-exist.txt");
+      assert.throws(
+        () => readFileSafe(filePath),
+        (err: Error) => err instanceof StorageError && err.code === "NOT_FOUND"
+      );
+    });
+  });
+
+  describe("mkdirSafe", () => {
+    it("creates directory", () => {
+      const dirPath = join(testDir, "new-dir");
+      mkdirSafe(dirPath);
+      assert.ok(existsSync(dirPath));
+    });
+
+    it("does not throw for existing directory", () => {
+      const dirPath = join(testDir, "existing-dir");
+      mkdirSync(dirPath, { recursive: true });
+      mkdirSafe(dirPath); // Should not throw
+      assert.ok(existsSync(dirPath));
+    });
+  });
+
+  describe("StorageError", () => {
+    it("creates error with code and path", () => {
+      const err = new StorageError("test message", "TEST_CODE", "/test/path");
+      assert.strictEqual(err.message, "test message");
+      assert.strictEqual(err.code, "TEST_CODE");
+      assert.strictEqual(err.path, "/test/path");
+      assert.strictEqual(err.name, "StorageError");
+    });
+
+    it("includes original error", () => {
+      const original = new Error("original");
+      const err = new StorageError("wrapped", "WRAP_CODE", "/path", original);
+      assert.strictEqual(err.originalError, original);
+    });
+  });
+
+  describe("BrainStorage integration", () => {
+    it("reads and writes taste atomically", async () => {
+      const taste = await storage.readTaste();
+      assert.ok(taste.includes("Global Taste & Preferences"));
+      
+      const customTaste = taste.replace("pnpm", "npm");
+      await storage.writeTaste(customTaste);
+      
+      const readBack = await storage.readTaste();
+      assert.ok(readBack.includes("npm"));
+      assert.ok(!readBack.includes("pnpm"));
+    });
+
+    it("creates project context with atomic write", async () => {
+      const context = await storage.writeProjectContext({
+        slug: "test-project",
+        name: "Test Project",
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+        context: "Test context content",
+        decisions: [],
+        gotchas: [],
+        conventions: [],
+        sessionIndex: [],
+      });
+      
+      const readBack = await storage.readProjectContext("test-project");
+      assert.ok(readBack !== null);
+      assert.strictEqual(readBack?.context, "Test context content");
+    });
+
+    it("updates project context atomically", async () => {
+      await storage.writeProjectContext({
+        slug: "update-test",
+        name: "Update Test",
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+        context: "Original",
+        decisions: [],
+        gotchas: [],
+        conventions: [],
+        sessionIndex: [],
+      });
+      
+      await storage.updateProjectContext("update-test", { context: "Updated" });
+      
+      const readBack = await storage.readProjectContext("update-test");
+      assert.strictEqual(readBack?.context, "Updated");
+    });
+
+    it("writes and reads session atomically", async () => {
+      const sessionMeta = {
+        id: "test-session-123",
+        projectSlug: "test-project",
+        startedAt: new Date().toISOString(),
+        endedAt: new Date().toISOString(),
+        durationMs: 60000,
+        commands: [{ command: "echo test", timestamp: new Date().toISOString() }],
+        filesEdited: [],
+        errors: [],
+        workingDirectory: testDir,
+      };
+      
+      await storage.writeSession(sessionMeta);
+      const readBack = await storage.readSession("test-session-123");
+      
+      assert.ok(readBack !== null);
+      assert.strictEqual(readBack?.id, "test-session-123");
+      assert.strictEqual(readBack?.commands.length, 1);
+    });
+
+    it("writes and reads extracted knowledge atomically", async () => {
+      const knowledge = {
+        sessionId: "test-session-456",
+        projectSlug: "test-project",
+        extractedAt: new Date().toISOString(),
+        conventions: [],
+        decisions: [],
+        patterns: [],
+        gotchas: [],
+        tools: [],
+        summary: "Test extraction",
+      };
+      
+      await storage.writeExtractedKnowledge(knowledge);
+      const readBack = await storage.readExtractedKnowledge("test-session-456");
+      
+      assert.ok(readBack !== null);
+      assert.strictEqual(readBack?.summary, "Test extraction");
+    });
+  });
+});

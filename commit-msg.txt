@@ -1,9 +1,10 @@
-feat(storage): Phase 1.2 - Project Context CRUD operations
+feat(cli): Phase 1.3 - Interactive `brain init` with taste configuration
 
-- Added createProjectContext() with ALREADY_EXISTS error
-- Added deleteProject() - removes project directory and files
-- Added listProjects() - returns all project slugs
-- Added getProjectSummary() - lightweight summary without full body
-- Fixed config caching bug: loadConfig now bypasses cache when configPath provided
-- 11 new unit tests for CRUD operations
+- Added interactive `brain init` with inquirer prompts for taste preferences
+- Options: indent, quotes, semicolons, trailing commas, package manager, test runner, mental models, custom conventions
+- Flags: `-y/--yes` for non-interactive defaults, `-f/--force` for overwrite
+- Validates write permissions before initialization
+- Creates all storage directories atomically
+- Added inquirer and @inquirer/prompts dependencies
+- Exposed `getDefaultTaste()` as public method on BrainStorage
 - All 45 tests pass

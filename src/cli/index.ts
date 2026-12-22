@@ -8,6 +8,10 @@ import { detectProject } from "../project-detection/index.js";
 import { getConfig, resolveStoragePath } from "../config/index.js";
 import { handleSessionStart } from "../hooks/session-start.js";
 import { BrainStorage } from "../storage/index.js";
+import { StorageError } from "../storage/index.js";
+import { access, constants } from "fs/promises";
+import { existsSync } from "fs";
+import inquirer from "inquirer";
 
 const program = new Command();
 
@@ -16,22 +20,193 @@ program
   .description("TheBigBrain - Cross-session memory for OpenCode")
   .version("0.1.0");
 
+async function checkWritePermission(path: string): Promise<boolean> {
+  try {
+    await access(path, constants.W_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function promptTastePreferences(): Promise<string> {
+  console.log(chalk.cyan("\n🎨 Configure your coding taste preferences:\n"));
+
+  const answers = await inquirer.prompt([
+    {
+      type: "list",
+      name: "indent",
+      message: "Indentation style:",
+      choices: [
+        { name: "2 spaces", value: "2 spaces" },
+        { name: "4 spaces", value: "4 spaces" },
+        { name: "Tab", value: "tab" },
+      ],
+      default: "2 spaces",
+    },
+    {
+      type: "list",
+      name: "quotes",
+      message: "Quote style:",
+      choices: [
+        { name: "Single quotes", value: "single" },
+        { name: "Double quotes", value: "double" },
+      ],
+      default: "single",
+    },
+    {
+      type: "confirm",
+      name: "semicolons",
+      message: "Use semicolons?",
+      default: true,
+    },
+    {
+      type: "list",
+      name: "trailingCommas",
+      message: "Trailing commas:",
+      choices: [
+        { name: "ES5 (where valid)", value: "es5" },
+        { name: "All", value: "all" },
+        { name: "None", value: "none" },
+      ],
+      default: "es5",
+    },
+    {
+      type: "list",
+      name: "packageManager",
+      message: "Package manager:",
+      choices: [
+        { name: "pnpm", value: "pnpm" },
+        { name: "npm", value: "npm" },
+        { name: "yarn", value: "yarn" },
+        { name: "bun", value: "bun" },
+      ],
+      default: "pnpm",
+    },
+    {
+      type: "list",
+      name: "testRunner",
+      message: "Test runner:",
+      choices: [
+        { name: "node --test", value: "node --test" },
+        { name: "vitest", value: "vitest" },
+        { name: "jest", value: "jest" },
+        { name: "playwright", value: "playwright" },
+      ],
+      default: "node --test",
+    },
+    {
+      type: "checkbox",
+      name: "mentalModels",
+      message: "Mental models that resonate with you (select all that apply):",
+      choices: [
+        { name: "Simplicity over cleverness", value: "Simplicity over cleverness", checked: true },
+        { name: "Explicit over implicit", value: "Explicit over implicit", checked: true },
+        { name: "Surgical changes over rewrites", value: "Surgical changes over rewrites", checked: true },
+        { name: "Test behavior, not implementation", value: "Test behavior, not implementation", checked: true },
+        { name: "YAGNI - You Aren't Gonna Need It", value: "YAGNI - You Aren't Gonna Need It" },
+        { name: "DRY - Don't Repeat Yourself", value: "DRY - Don't Repeat Yourself" },
+        { name: "Premature optimization is the root of all evil", value: "Premature optimization is the root of all evil" },
+      ],
+    },
+    {
+      type: "input",
+      name: "customConventions",
+      message: "Any custom conventions? (comma-separated, optional):",
+      default: "",
+    },
+  ]);
+
+  const mentalModels = answers.mentalModels.length > 0
+    ? answers.mentalModels.map((m: string) => `- ${m}`).join("\n")
+    : "- Simplicity over cleverness\n- Explicit over implicit\n- Surgical changes over rewrites\n- Test behavior, not implementation";
+
+  const customConventions = answers.customConventions
+    ? `\n## Custom Conventions\n${answers.customConventions.split(",").map((c: string) => `- ${c.trim()}`).join("\n")}`
+    : "";
+
+  return `---
+version: 1
+updatedAt: ${new Date().toISOString()}
+---
+
+# Global Taste & Preferences
+
+## Code Style
+- Indentation: ${answers.indent}
+- Quotes: ${answers.quotes}
+- Semicolons: ${answers.semicolons ? "yes" : "no"}
+- Trailing commas: ${answers.trailingCommas}
+
+## Tools & Workflow
+- Package manager: ${answers.packageManager}
+- Test runner: ${answers.testRunner}
+- Linter: ESLint + TypeScript ESLint
+- Formatter: Prettier
+
+## Mental Models
+${mentalModels}
+
+## Conventions
+- Naming: camelCase for variables/functions, PascalCase for types/classes
+- Error handling: Result<T, E> pattern, no throwing in async flow
+- Logging: structured JSON, correlation IDs
+- Git: conventional commits, small focused PRs${customConventions}
+`;
+}
+
 program
   .command("init")
   .description("Initialize TheBigBrain storage and configuration")
   .option("-f, --force", "Overwrite existing configuration")
+  .option("-y, --yes", "Skip interactive prompts, use defaults")
   .action(async (options) => {
     console.log(chalk.blue("🧠 Initializing TheBigBrain...\n"));
 
     const config = getConfig();
     const storagePath = resolveStoragePath(config.storage.rootPath);
 
+    // Check if already initialized
+    if (existsSync(storagePath) && !options.force && !options.yes) {
+      const { overwrite } = await inquirer.prompt([
+        {
+          type: "confirm",
+          name: "overwrite",
+          message: `Storage already exists at ${storagePath}. Overwrite?`,
+          default: false,
+        },
+      ]);
+      if (!overwrite) {
+        console.log(chalk.yellow("Initialization cancelled."));
+        return;
+      }
+    }
+
+    // Validate write permissions
+    const parentDir = storagePath.substring(0, storagePath.lastIndexOf("\\") || storagePath.lastIndexOf("/"));
+    const canWrite = await checkWritePermission(parentDir);
+    if (!canWrite) {
+      console.log(chalk.red(`❌ No write permission for: ${parentDir}`));
+      console.log(chalk.gray("   Run with appropriate permissions or choose a different storage path."));
+      process.exit(1);
+    }
+
     // Create storage directories
     const brainStorage = new BrainStorage();
-    await brainStorage.readTaste(); // Creates default taste.md
+
+    // Interactive taste configuration
+    let tasteContent: string;
+    if (options.yes) {
+      tasteContent = brainStorage.getDefaultTaste();
+      await brainStorage.writeTaste(tasteContent);
+      console.log(chalk.green("✓ Using default taste preferences"));
+    } else {
+      tasteContent = await promptTastePreferences();
+      await brainStorage.writeTaste(tasteContent);
+      console.log(chalk.green("✓ Custom taste preferences saved"));
+    }
 
     console.log(chalk.green("✓ Storage initialized at:"), storagePath);
-    console.log(chalk.green("✓ Default taste.md created"));
     console.log(chalk.green("✓ Configuration loaded"));
 
     // Check for API key

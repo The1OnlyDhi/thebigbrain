@@ -130,7 +130,7 @@ export class BrainStorage {
     await writeFileAtomic(path, content);
   }
 
-  private getDefaultTaste(): string {
+  getDefaultTaste(): string {
     return `---
 version: 1
 updatedAt: ${new Date().toISOString()}

@@ -2,6 +2,7 @@
 
 import { loadConfig, resolveStoragePath } from "./index.js";
 import { existsSync } from "fs";
+import { access, constants } from "fs/promises";
 import chalk from "chalk";
 
 export async function validateConfig(configPath?: string): Promise<void> {
@@ -16,10 +17,31 @@ export async function validateConfig(configPath?: string): Promise<void> {
     // Check storage path
     const storagePath = resolveStoragePath(config.storage.rootPath);
     console.log(chalk.gray(`  Storage: ${storagePath}`));
-    if (existsSync(storagePath)) {
+    
+    const storageExists = existsSync(storagePath);
+    if (storageExists) {
       console.log(chalk.green("  ✓ Storage directory exists"));
+      
+      // Check write permissions
+      try {
+        await access(storagePath, constants.W_OK);
+        console.log(chalk.green("  ✓ Storage directory is writable"));
+      } catch {
+        console.log(chalk.red("  ✗ Storage directory is NOT writable"));
+      }
     } else {
       console.log(chalk.yellow("  ⚠ Storage directory does not exist (will be created on first run)"));
+      
+      // Check parent directory write permissions
+      const parentDir = storagePath.substring(0, storagePath.lastIndexOf("\\") || storagePath.lastIndexOf("/"));
+      if (existsSync(parentDir)) {
+        try {
+          await access(parentDir, constants.W_OK);
+          console.log(chalk.green("  ✓ Parent directory is writable (storage will be created)"));
+        } catch {
+          console.log(chalk.red("  ✗ Parent directory is NOT writable"));
+        }
+      }
     }
 
     // Check LLM API key

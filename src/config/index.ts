@@ -6,6 +6,7 @@ import { join, resolve } from "path";
 import { fileURLToPath } from "url";
 import { z } from "zod";
 import type { Config } from "../types.js";
+import { migrateConfig, needsMigration, checkAndMigrateUserConfigs } from "./migration.js";
 
 const __dirname = fileURLToPath(new URL(".", import.meta.url));
 
@@ -73,6 +74,9 @@ export function loadConfig(configPath?: string): Config {
   // Only use cache if no explicit config path provided
   if (!configPath && cachedConfig) return cachedConfig;
 
+  // Run migrations on user configs
+  checkAndMigrateUserConfigs();
+
   // 1. Load default config
   const defaultPath = join(__dirname, "..", "..", "config", "default-config.json");
   const defaultConfig = JSON.parse(readFileSync(defaultPath, "utf-8"));
@@ -89,7 +93,9 @@ export function loadConfig(configPath?: string): Config {
   for (const path of userConfigPaths) {
     if (existsSync(path)) {
       try {
-        userConfig = JSON.parse(readFileSync(path, "utf-8"));
+        const rawConfig = JSON.parse(readFileSync(path, "utf-8"));
+        // Migrate if needed
+        userConfig = needsMigration(rawConfig) ? migrateConfig(rawConfig) : rawConfig;
         break;
       } catch {
         // Ignore invalid config files

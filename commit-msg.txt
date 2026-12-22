@@ -1,12 +1,13 @@
-feat(test): Phase 1.4 - Multi-repo project detection integration tests
+feat(config): Phase 1.5 - Config validation & migration
 
-- Added integration tests for project detection across 10+ repo types:
-  - GitHub (HTTPS, SSH, no .git suffix, org/repo)
-  - GitLab (HTTPS, subgroups, SSH)
-  - Bitbucket, Azure DevOps, generic SSH
-  - Local repos (with/without git)
-- Tests create mock .git/config instead of running git commands (Windows compatible)
-- Tests for slugifyGitRemote edge cases (port, userinfo, multiple slashes)
-- Tests for slugify function (unicode, empty, truncation)
-- 19 new integration tests added
-- All 64 tests pass
+- Added migration system in `src/config/migration.ts`
+  - `migrateConfig()` - migrates old config versions to current
+  - `needsMigration()` - checks if config needs migration
+  - `checkAndMigrateUserConfigs()` - auto-migrates user config files
+  - Auto-runs on `loadConfig()`
+- Enhanced `brain doctor` / `validateConfig()`:
+  - Checks storage directory write permissions
+  - Checks parent directory write permissions (if storage doesn't exist)
+  - Reports storage writability status
+- 13 new unit tests for migration and validation
+- All 77 tests pass

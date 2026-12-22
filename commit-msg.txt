@@ -1,10 +1,12 @@
-feat(cli): Phase 1.3 - Interactive `brain init` with taste configuration
+feat(test): Phase 1.4 - Multi-repo project detection integration tests
 
-- Added interactive `brain init` with inquirer prompts for taste preferences
-- Options: indent, quotes, semicolons, trailing commas, package manager, test runner, mental models, custom conventions
-- Flags: `-y/--yes` for non-interactive defaults, `-f/--force` for overwrite
-- Validates write permissions before initialization
-- Creates all storage directories atomically
-- Added inquirer and @inquirer/prompts dependencies
-- Exposed `getDefaultTaste()` as public method on BrainStorage
-- All 45 tests pass
+- Added integration tests for project detection across 10+ repo types:
+  - GitHub (HTTPS, SSH, no .git suffix, org/repo)
+  - GitLab (HTTPS, subgroups, SSH)
+  - Bitbucket, Azure DevOps, generic SSH
+  - Local repos (with/without git)
+- Tests create mock .git/config instead of running git commands (Windows compatible)
+- Tests for slugifyGitRemote edge cases (port, userinfo, multiple slashes)
+- Tests for slugify function (unicode, empty, truncation)
+- 19 new integration tests added
+- All 64 tests pass

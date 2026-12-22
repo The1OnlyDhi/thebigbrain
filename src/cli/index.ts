@@ -9,6 +9,7 @@ import { getConfig, resolveStoragePath } from "../config/index.js";
 import { handleSessionStart } from "../hooks/session-start.js";
 import { BrainStorage } from "../storage/index.js";
 import { StorageError } from "../storage/index.js";
+import { startSession, endSession, recordCommand, recordFileEdit, recordError } from "../hooks/session-collector.js";
 import { access, constants } from "fs/promises";
 import { existsSync } from "fs";
 import inquirer from "inquirer";
@@ -290,6 +291,77 @@ program
     console.log(result.projectContext?.context?.slice(0, 500) + "..." || "(none)");
     console.log(chalk.bold("\nSystem Prompt Addition:"));
     console.log(result.systemPromptAddition.slice(0, 1000) + "...");
+  });
+
+program
+  .command("session-test")
+  .description("Test full session lifecycle (start -> work -> end -> verify cross-session)")
+  .option("-c, --cwd <path>", "Working directory", process.cwd())
+  .action(async (options) => {
+    console.log(chalk.blue("🧪 Testing full session lifecycle...\n"));
+    const cwd = options.cwd || process.cwd();
+    
+    // Step 1: Start session
+    console.log(chalk.cyan("Step 1: Starting session..."));
+    const collector = startSession(cwd);
+    const sessionId = collector.getSessionId();
+    console.log(chalk.green(`  ✓ Session started: ${sessionId}`));
+    
+    // Step 2: Simulate work
+    console.log(chalk.cyan("\nStep 2: Simulating work..."));
+    recordCommand("pnpm test", 0, 5000);
+    recordCommand("git add .", 0, 100);
+    recordCommand("git commit -m 'feat: add new feature'", 0, 2000);
+    recordFileEdit("src/new-feature.ts", "create", 50);
+    recordFileEdit("tests/new-feature.test.ts", "create", 30);
+    recordError("TypeError: Cannot read property 'foo' of undefined", "src/new-feature.ts:10");
+    console.log(chalk.green("  ✓ Recorded commands, file edits, and errors"));
+    
+    // Step 3: End session
+    console.log(chalk.cyan("\nStep 3: Ending session..."));
+    await endSession();
+    console.log(chalk.green("  ✓ Session ended and saved"));
+    
+    // Step 4: Verify session was saved
+    console.log(chalk.cyan("\nStep 4: Verifying session data..."));
+    const session = await storage.readSession(sessionId);
+    if (session) {
+      console.log(chalk.green(`  ✓ Session found: ${session.id}`));
+      console.log(chalk.gray(`    Commands: ${session.commands.length}`));
+      console.log(chalk.gray(`    Files edited: ${session.filesEdited.length}`));
+      console.log(chalk.gray(`    Errors: ${session.errors.length}`));
+      console.log(chalk.gray(`    Duration: ${session.durationMs}ms`));
+    } else {
+      console.log(chalk.red("  ✗ Session not found!"));
+    }
+    
+    // Step 5: Verify extraction ran
+    console.log(chalk.cyan("\nStep 5: Checking extracted knowledge..."));
+    const extracted = await storage.readExtractedKnowledge(sessionId);
+    if (extracted) {
+      console.log(chalk.green(`  ✓ Extraction found: ${extracted.summary}`));
+      console.log(chalk.gray(`    Decisions: ${extracted.decisions.length}`));
+      console.log(chalk.gray(`    Gotchas: ${extracted.gotchas.length}`));
+      console.log(chalk.gray(`    Conventions: ${extracted.conventions.length}`));
+    } else {
+      console.log(chalk.yellow("  ⚠ No extraction yet (may need min duration/commands)"));
+    }
+    
+    // Step 6: Test cross-session memory (start new session)
+    console.log(chalk.cyan("\nStep 6: Testing cross-session memory..."));
+    const contextResult = await handleSessionStart(cwd);
+    if (contextResult.systemPromptAddition.includes("THEBIGBRAIN CONTEXT")) {
+      console.log(chalk.green("  ✓ Context injection working"));
+      if (contextResult.projectContext) {
+        console.log(chalk.gray(`    Project: ${contextResult.projectContext.name}`));
+        console.log(chalk.gray(`    Decisions: ${contextResult.projectContext.decisions.length}`));
+        console.log(chalk.gray(`    Gotchas: ${contextResult.projectContext.gotchas.length}`));
+      }
+    } else {
+      console.log(chalk.red("  ✗ Context injection failed"));
+    }
+    
+    console.log(chalk.green("\n✅ Session test complete!"));
   });
 
 program

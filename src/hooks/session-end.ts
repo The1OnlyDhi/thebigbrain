@@ -26,19 +26,7 @@ export async function handleSessionEnd(sessionData: SessionData): Promise<void> 
   const startedAt = new Date(sessionData.startedAt);
   const durationMs = Date.now() - startedAt.getTime();
 
-  // Check minimum duration for extraction
-  if (durationMs < config.extraction.minSessionDurationMs) {
-    console.log("[TheBigBrain] Session too short, skipping extraction");
-    return;
-  }
-
-  // Check minimum commands for extraction
-  if (sessionData.commands.length < config.extraction.minCommandsForExtraction) {
-    console.log("[TheBigBrain] Not enough commands, skipping extraction");
-    return;
-  }
-
-  // Build session meta
+  // Build session meta (always save session log)
   const meta: SessionMeta = {
     id: sessionData.id,
     projectSlug: sessionData.projectSlug,
@@ -56,6 +44,20 @@ export async function handleSessionEnd(sessionData: SessionData): Promise<void> 
 
   // Save session log
   await storage.writeSession(redactedMeta);
+
+  // Check minimum duration for extraction
+  if (durationMs < config.extraction.minSessionDurationMs) {
+    console.log("[TheBigBrain] Session too short, skipping extraction");
+    console.log(`[TheBigBrain] Session ${sessionData.id} saved (${durationMs}ms, ${sessionData.commands.length} commands)`);
+    return;
+  }
+
+  // Check minimum commands for extraction
+  if (sessionData.commands.length < config.extraction.minCommandsForExtraction) {
+    console.log("[TheBigBrain] Not enough commands, skipping extraction");
+    console.log(`[TheBigBrain] Session ${sessionData.id} saved (${durationMs}ms, ${sessionData.commands.length} commands)`);
+    return;
+  }
 
   // Trigger extraction (async, don't block)
   if (config.extraction.enabled) {

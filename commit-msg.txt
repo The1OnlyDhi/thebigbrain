@@ -1,13 +1,10 @@
-feat(config): Phase 1.5 - Config validation & migration
+feat(hooks): Phase 2.1-2.2 - SessionStart/SessionEnd hooks with session collector
 
-- Added migration system in `src/config/migration.ts`
-  - `migrateConfig()` - migrates old config versions to current
-  - `needsMigration()` - checks if config needs migration
-  - `checkAndMigrateUserConfigs()` - auto-migrates user config files
-  - Auto-runs on `loadConfig()`
-- Enhanced `brain doctor` / `validateConfig()`:
-  - Checks storage directory write permissions
-  - Checks parent directory write permissions (if storage doesn't exist)
-  - Reports storage writability status
-- 13 new unit tests for migration and validation
+- Added `session-collector.ts` with in-process session data collection
+  - `SessionCollector` class for recording commands, file edits, errors
+  - Global functions: `startSession()`, `endSession()`, `recordCommand()`, `recordFileEdit()`, `recordError()`
+- Fixed `handleSessionEnd()` to always save session log (even if extraction skipped)
+- Added CLI `session-test` command for full lifecycle testing
+- Session data properly saved to `~/.opencode-brain/sessions/`
+- Context injection working via `handleSessionStart()`
 - All 77 tests pass

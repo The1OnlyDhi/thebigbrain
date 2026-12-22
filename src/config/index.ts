@@ -70,7 +70,8 @@ const ConfigSchema = z.object({
 let cachedConfig: Config | null = null;
 
 export function loadConfig(configPath?: string): Config {
-  if (cachedConfig) return cachedConfig;
+  // Only use cache if no explicit config path provided
+  if (!configPath && cachedConfig) return cachedConfig;
 
   // 1. Load default config
   const defaultPath = join(__dirname, "..", "..", "config", "default-config.json");

@@ -1,9 +1,9 @@
-feat(storage): Phase 1.1 - atomic writes, retry logic, error handling
+feat(storage): Phase 1.2 - Project Context CRUD operations
 
-- Added writeFileAtomic with temp-file + rename for atomic writes
-- Added retry logic (configurable retries, exponential backoff)
-- Added readFileSafe, mkdirSafe with proper error handling
-- Added StorageError class with error codes (NOT_FOUND, READ_FAILED, WRITE_FAILED, MKDIR_FAILED)
-- All write operations now use atomic writes
-- 14 new unit tests for storage error handling
-- All 39 tests pass
+- Added createProjectContext() with ALREADY_EXISTS error
+- Added deleteProject() - removes project directory and files
+- Added listProjects() - returns all project slugs
+- Added getProjectSummary() - lightweight summary without full body
+- Fixed config caching bug: loadConfig now bypasses cache when configPath provided
+- 11 new unit tests for CRUD operations
+- All 45 tests pass

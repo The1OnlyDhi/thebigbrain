@@ -1,6 +1,6 @@
 /** Markdown-based storage with frontmatter for TheBigBrain */
 
-import { readFileSync, writeFileSync, existsSync, mkdirSync, readdirSync, statSync, renameSync, unlinkSync } from "fs";
+import { readFileSync, writeFileSync, existsSync, mkdirSync, readdirSync, statSync, renameSync, unlinkSync, rmdirSync } from "fs";
 import { join, dirname, resolve } from "path";
 import { homedir } from "os";
 import { load, dump } from "js-yaml";
@@ -195,6 +195,80 @@ updatedAt: ${new Date().toISOString()}
     context.sessionIndex.unshift(entry);
     context.sessionIndex = context.sessionIndex.slice(0, 100); // Keep last 100
     await this.writeProjectContext(context);
+  }
+
+  /** Create new project context (fails if exists) */
+  async createProjectContext(context: ProjectContext): Promise<ProjectContext> {
+    const existing = await this.readProjectContext(context.slug);
+    if (existing) {
+      throw new StorageError(
+        `Project context already exists: ${context.slug}`,
+        "ALREADY_EXISTS",
+        join(this.projectsPath, context.slug, "context.md")
+      );
+    }
+    await this.writeProjectContext(context);
+    return context;
+  }
+
+  /** Delete project context and all its data */
+  async deleteProject(slug: string): Promise<boolean> {
+    const projectDir = join(this.projectsPath, slug);
+    if (!existsSync(projectDir)) {
+      return false;
+    }
+    
+    // Remove all files in project directory
+    const files = readdirSync(projectDir);
+    for (const file of files) {
+      unlinkSync(join(projectDir, file));
+    }
+    
+    // Remove directory
+    try {
+      rmdirSync(projectDir);
+    } catch {
+      // Directory might not be empty or other issue
+    }
+    
+    return true;
+  }
+
+  /** List all project slugs */
+  async listProjects(): Promise<string[]> {
+    if (!existsSync(this.projectsPath)) {
+      return [];
+    }
+    return readdirSync(this.projectsPath, { withFileTypes: true })
+      .filter(dirent => dirent.isDirectory())
+      .map(dirent => dirent.name)
+      .sort();
+  }
+
+  /** Get project context summary (lightweight, no full body) */
+  async getProjectSummary(slug: string): Promise<{
+    slug: string;
+    name: string;
+    createdAt: string;
+    updatedAt: string;
+    decisionsCount: number;
+    gotchasCount: number;
+    conventionsCount: number;
+    sessionsCount: number;
+  } | null> {
+    const context = await this.readProjectContext(slug);
+    if (!context) return null;
+    
+    return {
+      slug: context.slug,
+      name: context.name,
+      createdAt: context.createdAt,
+      updatedAt: context.updatedAt,
+      decisionsCount: context.decisions.length,
+      gotchasCount: context.gotchas.length,
+      conventionsCount: context.conventions.length,
+      sessionsCount: context.sessionIndex.length,
+    };
   }
 
   private createEmptyProjectContext(slug: string): ProjectContext {

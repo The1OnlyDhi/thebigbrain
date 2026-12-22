@@ -3,6 +3,7 @@
 import { describe, it, beforeEach, afterEach } from "node:test";
 import { strict as assert } from "node:assert";
 import { BrainStorage, writeFileAtomic, readFileSafe, mkdirSafe, StorageError } from "../../src/storage/index.js";
+import { resetConfig } from "../../src/config/index.js";
 import { join } from "path";
 import { tmpdir } from "os";
 import { mkdirSync, rmSync, writeFileSync, existsSync } from "fs";
@@ -12,6 +13,7 @@ describe("storage", () => {
   let storage: BrainStorage;
 
   beforeEach(() => {
+    resetConfig();
     testDir = join(tmpdir(), `thebigbrain-storage-test-${Date.now()}`);
     mkdirSync(testDir, { recursive: true });
     // Override storage path for testing
@@ -187,6 +189,116 @@ describe("storage", () => {
       
       assert.ok(readBack !== null);
       assert.strictEqual(readBack?.summary, "Test extraction");
+    });
+
+    it("createProjectContext fails if project exists", async () => {
+      await storage.createProjectContext({
+        slug: "create-test",
+        name: "Create Test",
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+        context: "First",
+        decisions: [],
+        gotchas: [],
+        conventions: [],
+        sessionIndex: [],
+      });
+      
+      await assert.rejects(
+        storage.createProjectContext({
+          slug: "create-test",
+          name: "Create Test 2",
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+          context: "Second",
+          decisions: [],
+          gotchas: [],
+          conventions: [],
+          sessionIndex: [],
+        }),
+        (err: Error) => err instanceof StorageError && err.code === "ALREADY_EXISTS"
+      );
+    });
+
+    it("deleteProject removes project and returns true", async () => {
+      await storage.writeProjectContext({
+        slug: "delete-test",
+        name: "Delete Test",
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+        context: "To be deleted",
+        decisions: [],
+        gotchas: [],
+        conventions: [],
+        sessionIndex: [],
+      });
+      
+      const deleted = await storage.deleteProject("delete-test");
+      assert.strictEqual(deleted, true);
+      
+      const readBack = await storage.readProjectContext("delete-test");
+      assert.strictEqual(readBack, null);
+    });
+
+    it("deleteProject returns false for non-existent project", async () => {
+      const deleted = await storage.deleteProject("non-existent-project");
+      assert.strictEqual(deleted, false);
+    });
+
+    it("listProjects returns all project slugs", async () => {
+      await storage.writeProjectContext({
+        slug: "list-a",
+        name: "List A",
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+        context: "A",
+        decisions: [],
+        gotchas: [],
+        conventions: [],
+        sessionIndex: [],
+      });
+      await storage.writeProjectContext({
+        slug: "list-b",
+        name: "List B",
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+        context: "B",
+        decisions: [],
+        gotchas: [],
+        conventions: [],
+        sessionIndex: [],
+      });
+      
+      const projects = await storage.listProjects();
+      assert.ok(projects.includes("list-a"));
+      assert.ok(projects.includes("list-b"));
+    });
+
+    it("getProjectSummary returns lightweight summary", async () => {
+      await storage.writeProjectContext({
+        slug: "summary-test",
+        name: "Summary Test",
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+        context: "Test context",
+        decisions: [{ title: "D1", context: "", decision: "", rationale: "", alternatives: [], confidence: 0.8 }],
+        gotchas: [{ title: "G1", description: "", severity: "medium" }],
+        conventions: [{ category: "testing", description: "", examples: [], confidence: 0.9 }],
+        sessionIndex: [{ id: "s1", date: new Date().toISOString(), summary: "", durationMs: 0 }],
+      });
+      
+      const summary = await storage.getProjectSummary("summary-test");
+      assert.ok(summary !== null);
+      assert.strictEqual(summary?.slug, "summary-test");
+      assert.strictEqual(summary?.decisionsCount, 1);
+      assert.strictEqual(summary?.gotchasCount, 1);
+      assert.strictEqual(summary?.conventionsCount, 1);
+      assert.strictEqual(summary?.sessionsCount, 1);
+    });
+
+    it("getProjectSummary returns null for non-existent project", async () => {
+      const summary = await storage.getProjectSummary("non-existent");
+      assert.strictEqual(summary, null);
     });
   });
 });

@@ -60,6 +60,11 @@ ask about it. The plugin also reads the current project's `context.md` when
 present. Automatic capture of OpenCode chats and Gemini extraction are still in
 development.
 
+To save a note directly from chat, run `/brain-remember Release codename: Orbit 732`
+in a project. In a fresh chat for the same project, ask for the release codename
+without using tools. Notes live in `projects/<project-slug>/remembered.md` under
+the memory directory.
+
 ### Manual commands
 
 ```bash

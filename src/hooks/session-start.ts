@@ -26,15 +26,23 @@ export async function handleSessionStart(cwd?: string): Promise<InjectedContext>
 
   // Load project context
   let projectContext: ProjectContext | null = null;
+  let projectNotes = "";
   if (config.contextInjection.includeProjectContext) {
     const savedContext = await storage.readProjectContext(project.slug);
     projectContext = savedContext && redactor.redactObject(savedContext);
+    if (project.slug) {
+      projectNotes = redactor.redact(storage.readProjectNotes(project.slug));
+      if (projectNotes.length > 1200) {
+        projectNotes = projectNotes.slice(projectNotes.indexOf("\n", projectNotes.length - 1200) + 1);
+      }
+    }
   }
 
   // Build system prompt addition
   const systemPromptAddition = buildSystemPromptAddition(
     globalTaste,
     projectContext,
+    projectNotes,
     config.contextInjection
   );
 
@@ -48,11 +56,16 @@ export async function handleSessionStart(cwd?: string): Promise<InjectedContext>
 function buildSystemPromptAddition(
   globalTaste: string,
   projectContext: ProjectContext | null,
+  projectNotes: string,
   injectionConfig: ReturnType<typeof getConfig>["contextInjection"]
 ): string {
   const sections: string[] = [];
   let tokenEstimate = 0;
   const maxTokens = injectionConfig.maxTokens;
+
+  if (projectNotes) {
+    sections.push(`## REMEMBERED PROJECT NOTES\n${projectNotes}`);
+  }
 
   // Global taste (condensed)
   if (injectionConfig.includeGlobalTaste && globalTaste) {
@@ -89,7 +102,8 @@ function buildSystemPromptAddition(
 
     if (projectSections.length > 0) {
       const projectContent = projectSections.join("\n\n");
-      const condensed = condenseForTokens(projectContent, `PROJECT: ${projectContext.name}`, maxTokens * 0.6);
+      const projectBudget = maxTokens * 0.6 - estimateTokens(projectNotes);
+      const condensed = condenseForTokens(projectContent, `PROJECT: ${projectContext.name}`, projectBudget);
       if (condensed) {
         sections.push(condensed);
         tokenEstimate += estimateTokens(condensed);

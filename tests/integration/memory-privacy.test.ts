@@ -51,6 +51,12 @@ it("redacts session files, Gemini payloads and replies, and recalled Markdown", 
   assert.match(session, /REDACTED_EMAIL/);
   assert.equal(JSON.parse(session).workingDirectory, ".");
 
+  storage.appendProjectNote(meta.projectSlug, `Maintainer: ${email}`);
+  const notesOnly = await handleSessionStart(root);
+  assert.equal(notesOnly.projectContext, null);
+  assert.match(notesOnly.systemPromptAddition, /Maintainer: \[REDACTED_EMAIL\]/);
+  assert.ok(!notesOnly.systemPromptAddition.includes(email));
+
   await storage.updateProjectContext(meta.projectSlug, { context: `Release codename: ORBIT. Contact: ${email}` });
   const { systemPromptAddition } = await handleSessionStart(root);
   assert.match(systemPromptAddition, /Release codename: ORBIT/);

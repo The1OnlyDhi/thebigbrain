@@ -1,6 +1,6 @@
 /** Markdown-based storage with frontmatter for TheBigBrain */
 
-import { readFileSync, writeFileSync, existsSync, mkdirSync, readdirSync, statSync, renameSync, unlinkSync, rmdirSync } from "fs";
+import { appendFileSync, readFileSync, writeFileSync, existsSync, mkdirSync, readdirSync, statSync, renameSync, unlinkSync, rmdirSync } from "fs";
 import { join, dirname, resolve } from "path";
 import { homedir } from "os";
 import { load, dump } from "js-yaml";
@@ -180,6 +180,17 @@ updatedAt: ${new Date().toISOString()}
     const path = join(dir, "context.md");
     const content = this.serializeProjectContext(context);
     await writeFileAtomic(path, content);
+  }
+
+  readProjectNotes(slug: string): string {
+    const path = join(this.projectsPath, slug, "remembered.md");
+    return existsSync(path) ? readFileSafe(path) : "";
+  }
+
+  appendProjectNote(slug: string, note: string): void {
+    const dir = join(this.projectsPath, slug);
+    mkdirSafe(dir);
+    appendFileSync(join(dir, "remembered.md"), `- ${note}\n`, "utf8");
   }
 
   async updateProjectContext(slug: string, updates: Partial<ProjectContext>): Promise<ProjectContext> {

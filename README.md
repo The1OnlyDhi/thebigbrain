@@ -16,7 +16,9 @@ Local Markdown memory for OpenCode V2. The plugin loads your saved preferences a
 │   └── taste.md              # Your global preferences (code style, tools, mental models)
 ├── projects/
 │   └── {project-slug}/
-│       └── context.md        # Domain knowledge, decisions, and gotchas
+│       ├── context.md        # Domain knowledge, decisions, and gotchas
+│       ├── remembered.md     # Notes saved with /brain-remember
+│       └── sessions.md       # Append-only session log
 └── sessions/
     ├── {session-id}.json     # Raw session metadata
     └── {session-id}.extracted.json  # Extracted knowledge
@@ -57,8 +59,10 @@ Optional: Custom config at `~/.thebigbrain/config.json` or `.thebigbrain.json` i
 
 Edit `global/taste.md` to add a preference, then start a new OpenCode chat and
 ask about it. The plugin also reads the current project's `context.md` when
-present. Automatic capture of OpenCode chats and Gemini extraction are still in
-development.
+present. When a chat finishes a reply, TheBigBrain captures the redacted
+transcript, appends one entry to the project's `sessions.md`, and updates
+`context.md` with any extracted decisions, gotchas, conventions, and patterns.
+The next chat for that project recalls them automatically.
 
 To save a note directly from chat, run `/brain-remember Release codename: Orbit 732`
 in a project. In a fresh chat for the same project, ask for the release codename

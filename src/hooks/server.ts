@@ -54,5 +54,17 @@ export default Plugin.define({
         console.warn("[TheBigBrain] Could not load local memory; continuing without it.");
       }
     });
+
+    await ctx.session.hook("experimental.idle", async event => {
+      try {
+        const { captureChatSession } = await import("./capture.js");
+        await captureChatSession({
+          directory: ctx.location.directory,
+          session: ctx.session,
+        }, event.sessionID);
+      } catch {
+        console.warn("[TheBigBrain] Could not capture session memory.");
+      }
+    });
   },
 });

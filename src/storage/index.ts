@@ -358,6 +358,7 @@ updatedAt: ${new Date().toISOString()}
       gotchas: attributes.gotchas || [],
       conventions: attributes.conventions || [],
       ...(attributes.patterns ? { patterns: attributes.patterns } : {}),
+      ...(attributes.facts ? { facts: attributes.facts } : {}),
       sessionIndex: attributes.sessionIndex || [],
     };
   }
@@ -368,6 +369,7 @@ updatedAt: ${new Date().toISOString()}
       name: context.name,
       createdAt: context.createdAt,
       updatedAt: context.updatedAt,
+      ...(context.facts && context.facts.length > 0 ? { facts: context.facts } : {}),
       decisions: context.decisions,
       gotchas: context.gotchas,
       conventions: context.conventions,
@@ -458,6 +460,9 @@ function formatSessionLogEntry(meta: SessionMeta, knowledge?: Partial<ExtractedK
     lines.push(`- Files edited: ${shown.join(", ")}${more}`);
   }
 
+  addLogFindings(lines, "Facts & preferences", knowledge?.facts?.map(fact =>
+    `**${inlineText(fact.topic)}**: ${inlineText(fact.value)}`
+  ));
   addLogFindings(lines, "Decisions", knowledge?.decisions?.map(decision =>
     `**${inlineText(decision.title)}**: ${inlineText(decision.decision)}`
     + (decision.rationale ? ` - ${inlineText(decision.rationale)}` : "")

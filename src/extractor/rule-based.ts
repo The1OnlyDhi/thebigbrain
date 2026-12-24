@@ -1,19 +1,121 @@
 /** Rule-based extraction from session metadata */
 
-import type { SessionMeta, ExtractedKnowledge, Convention, Pattern, ToolUsage } from "../types.js";
+import type { SessionMeta, ExtractedKnowledge, Convention, Pattern, ToolUsage, ProjectFact } from "../types.js";
 import { posix } from "node:path";
 
-export function extractRules(meta: SessionMeta): Partial<ExtractedKnowledge> {
+export function extractRules(meta: SessionMeta, transcript = ""): Partial<ExtractedKnowledge> {
   const conventions = extractConventions(meta);
   const patterns = extractPatterns(meta);
   const tools = extractToolUsage(meta);
+  const facts = extractTranscriptFacts(transcript);
 
   return {
     conventions,
     patterns,
+    facts,
     tools,
-    summary: generateSummary(meta, conventions, patterns, tools),
+    summary: generateSummary(meta, conventions, patterns, tools, facts),
   };
+}
+
+/** Extract explicit user facts and preferences locally so recall still works without an LLM. */
+export function extractTranscriptFacts(transcript: string): ProjectFact[] {
+  const facts: ProjectFact[] = [];
+  const seen = new Set<string>();
+
+  const addFact = (topic: string, rawValue: string) => {
+    const value = cleanFactValue(rawValue);
+    if (!value || value.length > 300 || looksLikeQuestion(value)) return;
+    const normalizedTopic = formatFactTopic(topic);
+    const key = `${normalizedTopic.toLowerCase()}\0${value.toLowerCase()}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    facts.push({ topic: normalizedTopic, value });
+  };
+
+  for (const message of userMessages(transcript)) {
+    for (const rawLine of message.split(/\r?\n/)) {
+      const line = rawLine
+        .trim()
+        .replace(/^[-*•]\s+/, "")
+        .replace(/^["'`]+|["'`]+$/g, "")
+        .trim();
+      if (!line) continue;
+
+      for (const sentence of line.split(/(?<=[.!?])\s+/)) {
+        const candidate = sentence.trim().replace(/[.!;,\s]+$/g, "");
+        if (!candidate || candidate.includes("?") || looksLikeQuestion(candidate)) continue;
+
+        const favoriteId = candidate.match(/^(?:(?:kalau|kalo|btw|oh|eh)\s+)*([^:=]{2,40}?)\s+(favorit|fav|kesukaan|terfavorit)\s*(?:gua|gue|gw|aku|saya|ku)?\s*(?:(?:adalah|itu|yaitu|ialah)\s+|[:=,-]\s*|\s+)(.+)$/i);
+        if (favoriteId?.[1] && favoriteId[3]) {
+          addFact(`${favoriteId[1].trim()} favorit`, favoriteId[3]);
+          continue;
+        }
+
+        const favoriteEn = candidate.match(/^(?:(?:my|the)\s+)?fav(?:ou?rite)?\s+([a-z][a-z ]{1,30}?)\s+(?:is|are|[:=])\s*(.+)$/i);
+        if (favoriteEn?.[1] && favoriteEn[2]) {
+          addFact(`favorite ${favoriteEn[1].trim()}`, favoriteEn[2]);
+          continue;
+        }
+
+        const remembered = candidate.match(/^(?:(?:please|tolong)\s+)?(?:remember|ingat(?:lah|kan|in)?|catat(?:lah|kan)?|note)(?:\s+(?:that|this|ya|deh|dong|ini|bahwa))?(?:\s*[:=-]\s*|\s+)(.+)$/i);
+        if (remembered?.[1]) {
+          const remainder = remembered[1].trim();
+          const separator = remainder.match(/^([^:=]{2,40}?)\s*[:=]\s*(.+)$/);
+          if (separator?.[1] && separator[2]) {
+            addFact(separator[1], separator[2]);
+          } else {
+            addFact("Remembered fact", remainder);
+          }
+        }
+      }
+    }
+  }
+
+  return facts;
+}
+
+function* userMessages(transcript: string): Generator<string> {
+  let current: string[] | null = null;
+  for (const line of transcript.split(/\r?\n/)) {
+    if (line.startsWith("User:")) {
+      if (current) yield current.join("\n");
+      current = [line.slice("User:".length).trimStart()];
+    } else if (line.startsWith("Assistant:")) {
+      if (current) {
+        yield current.join("\n");
+        current = null;
+      }
+    } else if (current) {
+      current.push(line);
+    }
+  }
+  if (current) yield current.join("\n");
+}
+
+function cleanFactValue(raw: string): string {
+  return raw
+    .trim()
+    .replace(/^[:=-]\s*/, "")
+    .replace(/^["'`]+|["'`]+$/g, "")
+    .replace(/[.!;,\s]+$/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function formatFactTopic(raw: string): string {
+  const topic = raw
+    .trim()
+    .replace(/^(?:my|the)\s+/i, "")
+    .replace(/\s+(?:gua|gue|gw|aku|saya|ku)$/i, "")
+    .trim();
+  if (!topic) return "Remembered fact";
+  return topic.charAt(0).toUpperCase() + topic.slice(1);
+}
+
+function looksLikeQuestion(text: string): boolean {
+  return text.includes("?")
+    || /^(?:apa|apakah|siapa|siapakah|mana|kapan|gimana|bagaimana|kenapa|mengapa|what|which|who|whom|when|where|why|how|is|are|do|does|did)\b/i.test(text);
 }
 
 function extractConventions(meta: SessionMeta): Convention[] {
@@ -212,7 +314,8 @@ function generateSummary(
   meta: SessionMeta,
   conventions: Convention[],
   patterns: Pattern[],
-  tools: ToolUsage[]
+  tools: ToolUsage[],
+  facts: ProjectFact[]
 ): string {
   const parts: string[] = [];
 
@@ -235,6 +338,9 @@ function generateSummary(
   if (tools.length > 0) {
     const topTools = tools.slice(0, 3).map(t => `${t.tool}(${t.count})`).join(", ");
     parts.push(`Top tools: ${topTools}`);
+  }
+  if (facts.length > 0) {
+    parts.push(`${facts.length} ${facts.length === 1 ? "fact" : "facts"}`);
   }
 
   return parts.join(" | ");

@@ -5,7 +5,7 @@ import { extractRules } from "./rule-based.js";
 import { extractLLM } from "./llm-based.js";
 import { getConfig } from "../config/index.js";
 import { redactor } from "../privacy/index.js";
-import type { SessionMeta, ExtractedKnowledge, Convention } from "../types.js";
+import type { SessionMeta, ExtractedKnowledge, Convention, ProjectFact } from "../types.js";
 
 export async function runExtraction(
   session: SessionMeta | string,
@@ -24,13 +24,16 @@ export async function runExtraction(
   console.log(`[TheBigBrain] Running extraction for session ${meta.id}...`);
 
   // Run both extractors in parallel
-  const ruleResult: Partial<ExtractedKnowledge> = config.extraction.ruleBased ? extractRules(meta) : {};
+  const ruleResult: Partial<ExtractedKnowledge> = config.extraction.ruleBased
+    ? extractRules(meta, transcript)
+    : {};
   const llmResult: Partial<ExtractedKnowledge> = config.extraction.llmBased
     ? await extractLLM(meta, transcript)
     : {};
 
   // Merge results
   const extracted = redactor.redactObject({
+    facts: [...(llmResult.facts || []), ...(ruleResult.facts || [])],
     conventions: [...(llmResult.conventions || []), ...(ruleResult.conventions || [])],
     decisions: llmResult.decisions || [],
     patterns: [...(llmResult.patterns || []), ...(ruleResult.patterns || [])],
@@ -40,6 +43,7 @@ export async function runExtraction(
   });
   const merged: ExtractedKnowledge = {
     ...extracted,
+    facts: uniqueBy(extracted.facts ?? [], factKey),
     conventions: uniqueBy(extracted.conventions, conventionKey),
     patterns: uniqueBy(extracted.patterns, pattern => pattern.name),
     decisions: uniqueBy(extracted.decisions, decision => decision.title),
@@ -54,6 +58,7 @@ export async function runExtraction(
 
   // Update project context with new knowledge
   await storage.updateProjectContext(meta.projectSlug, current => ({
+    facts: mergeFacts(merged.facts ?? [], current.facts ?? []),
     decisions: uniqueBy([...merged.decisions, ...current.decisions], decision => decision.title).slice(0, 50),
     gotchas: uniqueBy([...merged.gotchas, ...current.gotchas], gotcha => gotcha.title).slice(0, 50),
     conventions: uniqueBy([...merged.conventions, ...current.conventions], conventionKey).slice(0, 50),
@@ -71,6 +76,24 @@ export async function runExtraction(
   console.log(`[TheBigBrain] Extraction complete: ${merged.decisions.length} decisions, ${merged.gotchas.length} gotchas, ${merged.conventions.length} conventions`);
 
   return merged;
+}
+
+function factKey(fact: ProjectFact): string {
+  return `${fact.topic}:${fact.value}`;
+}
+
+/** Newer facts override older values for the same topic. */
+function mergeFacts(newer: ProjectFact[], existing: ProjectFact[]): ProjectFact[] {
+  const seenTopics = new Set<string>();
+  const merged: ProjectFact[] = [];
+  for (const fact of [...newer, ...existing]) {
+    const topic = fact.topic.trim().toLowerCase();
+    const value = fact.value.trim();
+    if (!topic || !value || seenTopics.has(topic)) continue;
+    seenTopics.add(topic);
+    merged.push({ topic: fact.topic.trim(), value });
+  }
+  return merged.slice(0, 50);
 }
 
 function conventionKey(convention: Convention): string {

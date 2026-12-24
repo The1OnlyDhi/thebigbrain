@@ -61,8 +61,9 @@ Edit `global/taste.md` to add a preference, then start a new OpenCode chat and
 ask about it. The plugin also reads the current project's `context.md` when
 present. When a chat finishes a reply, TheBigBrain captures the redacted
 transcript, appends one entry to the project's `sessions.md`, and updates
-`context.md` with any extracted decisions, gotchas, conventions, and patterns.
-The next chat for that project recalls them automatically.
+`context.md` with any extracted user facts, preferences, decisions, gotchas,
+conventions, and patterns. The next chat for that project recalls them
+automatically.
 
 To save a note directly from chat, run `/brain-remember Release codename: Orbit 732`
 in a project. In a fresh chat for the same project, ask for the release codename
@@ -105,8 +106,10 @@ Add custom patterns in config.
 - Identifies package manager, test runner
 - Finds recurring command/error patterns
 - Tracks tool usage frequency
+- Captures explicit user facts and preferences (for example favorite film or tools)
 
 ### LLM-Based (requires API key)
+- Extracts user facts and preferences stated in chat
 - Extracts architectural decisions with rationale
 - Identifies gotchas and tribal knowledge
 - Discovers coding conventions

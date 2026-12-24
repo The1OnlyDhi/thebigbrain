@@ -84,6 +84,11 @@ function buildSystemPromptAddition(
       projectSections.push(`## PROJECT CONTEXT (${projectContext.name})\n${projectContext.context}`);
     }
 
+    const facts = (projectContext.facts ?? []).slice(0, 20);
+    if (facts.length > 0) {
+      projectSections.push(`## USER FACTS & PREFERENCES\n${facts.map(fact => `- ${fact.topic}: ${fact.value}`).join("\n")}`);
+    }
+
     if (injectionConfig.includeGotchas && projectContext.gotchas.length > 0) {
       const gotchas = projectContext.gotchas
         .slice(0, 10)

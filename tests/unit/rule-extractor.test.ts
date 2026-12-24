@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { extractRules } from '../../src/extractor/rule-based.js';
+import { extractRules, extractTranscriptFacts } from '../../src/extractor/rule-based.js';
 import type { SessionMeta } from '../../src/types.js';
 
 const timestamp = '2026-12-24T00:00:00Z';
@@ -73,4 +73,63 @@ test('does not infer conventions from failed commands, repeated edits, or nested
   assert.equal(result.patterns?.[0]?.occurrences, 2);
   assert.match(result.summary ?? '', /: 0s/);
   assert.doesNotMatch(result.summary ?? '', /Git diff/);
+});
+
+test('extracts explicit user facts and favorite preferences from a transcript', () => {
+  const transcript = [
+    'User: film favorit gua : indiana jones and the temple of doom',
+    '',
+    'Assistant: Pilihan bagus. Film favorit gua juga seria.',
+    '',
+    'User: my favorite film is Back to the Future',
+    '',
+    'Assistant: Nice.',
+    '',
+    'User: ingat ya: pakai pnpm buat package manager',
+    '',
+    'Assistant: Oke, dicatat.',
+  ].join('\n');
+
+  const facts = extractTranscriptFacts(transcript);
+  assert.deepEqual(facts, [
+    { topic: 'Film favorit', value: 'indiana jones and the temple of doom' },
+    { topic: 'Favorite film', value: 'Back to the Future' },
+    { topic: 'Remembered fact', value: 'pakai pnpm buat package manager' },
+  ]);
+
+  const attempt = extractRules({
+    ...session,
+    commands: [],
+    filesEdited: [],
+    errors: [],
+    durationMs: 10000,
+  }, 'User: film favorit gua : indiana jones and the temple of doom\n\nAssistant: Sip.');
+  assert.deepEqual(attempt.facts, [
+    { topic: 'Film favorit', value: 'indiana jones and the temple of doom' },
+  ]);
+  assert.match(attempt.summary ?? '', /\| 1 fact$/);
+});
+
+test('ignores questions, assistant claims, and duplicate facts', () => {
+  const transcript = [
+    'User: film favorit gua : indiana jones',
+    '',
+    'Assistant: Film favorit gua : Indiana Jones',
+    '',
+    'User: film favorit gua apa ya',
+    '',
+    'Assistant: Belum tahu.',
+    '',
+    'User: apa nama film favorit gua? Jawab singkat.',
+    '',
+    'Assistant: Indiana Jones.',
+    '',
+    'User: film favorit gua : indiana jones',
+    '',
+    'Assistant: Oke.',
+  ].join('\n');
+
+  assert.deepEqual(extractTranscriptFacts(transcript), [
+    { topic: 'Film favorit', value: 'indiana jones' },
+  ]);
 });

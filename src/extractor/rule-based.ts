@@ -1,7 +1,7 @@
 /** Rule-based extraction from session metadata */
 
 import type { SessionMeta, ExtractedKnowledge, Convention, Pattern, ToolUsage } from "../types.js";
-import { redactor } from "../privacy/index.js";
+import { posix } from "node:path";
 
 export function extractRules(meta: SessionMeta): Partial<ExtractedKnowledge> {
   const conventions = extractConventions(meta);
@@ -18,53 +18,52 @@ export function extractRules(meta: SessionMeta): Partial<ExtractedKnowledge> {
 
 function extractConventions(meta: SessionMeta): Convention[] {
   const conventions: Convention[] = [];
+  const editedPaths = [...new Set(meta.filesEdited
+    .filter(file => file.operation !== "delete")
+    .map(file => file.path.replaceAll("\\", "/")))];
+  const successfulCommands = meta.commands.filter(
+    command => command.exitCode === undefined || command.exitCode === 0
+  );
 
   // Test file naming convention
-  const testFiles = meta.filesEdited.filter(f =>
-    f.path.match(/\.(test|spec)\.(ts|js|tsx|jsx)$/)
-  );
+  const testFiles = editedPaths.filter(path => /\.(test|spec)\.(ts|js|tsx|jsx)$/.test(path));
   if (testFiles.length >= 3) {
     conventions.push({
       category: "testing",
-      description: "Test files use *.test.ts/*.spec.ts naming convention",
-      examples: testFiles.slice(0, 5).map(f => f.path),
+      description: "Test files use .test or .spec before the file extension",
+      examples: testFiles.slice(0, 5),
       confidence: 0.8,
     });
   }
 
   // Config file pattern
-  const configFiles = meta.filesEdited.filter(f =>
-    f.path.match(/\.(config|rc|json)$/)
+  const configFiles = editedPaths.filter(path =>
+    /(?:^|\/)(?:[\w.-]+\.config\.[\w]+|\.[\w-]+rc(?:\.[\w]+)?|package\.json|tsconfig(?:\.[\w-]+)?\.json)$/.test(path)
   );
-  if (configFiles.length >= 2) {
+  if (configFiles.length >= 2 && configFiles.every(path => posix.dirname(path) === ".")) {
     conventions.push({
       category: "architecture",
       description: "Configuration files centralized in project root",
-      examples: configFiles.slice(0, 5).map(f => f.path),
+      examples: configFiles.slice(0, 5),
       confidence: 0.7,
     });
   }
 
   // Git commit style from commands
-  const gitCommits = meta.commands.filter(c =>
-    c.command.match(/git commit/)
+  const gitCommits = successfulCommands.filter(c =>
+    /^\s*git\s+commit\s+-m\s+["']?(feat|fix|docs|style|refactor|test|chore)(\([^)]*\))?!?:/.test(c.command)
   );
   if (gitCommits.length >= 2) {
-    const hasConventional = gitCommits.some(c =>
-      c.command.match(/git commit -m ["']?(feat|fix|docs|style|refactor|test|chore)\(/)
-    );
-    if (hasConventional) {
-      conventions.push({
-        category: "git",
-        description: "Uses Conventional Commits format (feat:, fix:, etc.)",
-        examples: gitCommits.slice(0, 3).map(c => c.command),
-        confidence: 0.9,
-      });
-    }
+    conventions.push({
+      category: "git",
+      description: "Uses Conventional Commits format (feat:, fix:, etc.)",
+      examples: gitCommits.slice(0, 3).map(c => c.command),
+      confidence: 0.9,
+    });
   }
 
   // Package manager detection
-  const pkgCommands = meta.commands.filter(c =>
+  const pkgCommands = successfulCommands.filter(c =>
     c.command.match(/^\s*(pnpm|npm|yarn|bun)\s/)
   );
   if (pkgCommands.length > 0) {
@@ -84,7 +83,7 @@ function extractConventions(meta: SessionMeta): Convention[] {
   }
 
   // Test runner detection
-  const testCommands = meta.commands.filter(c =>
+  const testCommands = successfulCommands.filter(c =>
     c.command.match(/(vitest|jest|node --test|playwright|cypress)/)
   );
   if (testCommands.length > 0) {
@@ -108,7 +107,6 @@ function extractConventions(meta: SessionMeta): Convention[] {
 
 function extractPatterns(meta: SessionMeta): Pattern[] {
   const patterns: Pattern[] = [];
-  const commandStr = meta.commands.map(c => c.command).join(" ");
 
   // Recurring command patterns
   const recurringCommands = findRecurringPatterns(meta.commands.map(c => c.command));
@@ -198,7 +196,7 @@ function extractToolName(command: string): string | null {
 }
 
 function findRecurringPatterns(strings: string[]): Record<string, number> {
-  const patterns: Record<string, number> = {};
+  const patterns: Record<string, number> = Object.create(null);
   for (const str of strings) {
     // Normalize: replace specific values with placeholders
     const normalized = str
@@ -218,8 +216,15 @@ function generateSummary(
 ): string {
   const parts: string[] = [];
 
-  parts.push(`Session ${meta.id.slice(0, 8)}: ${meta.durationMs ? `${Math.round(meta.durationMs / 60000)}min` : "unknown duration"}`);
-  parts.push(`${meta.commands.length} commands, ${meta.filesEdited.length} files edited`);
+  const duration = meta.durationMs === undefined
+    ? "unknown duration"
+    : `${Math.round(meta.durationMs / 1000)}s`;
+  parts.push(`Session ${meta.id.slice(0, 8)}: ${duration}`);
+  parts.push(`${meta.commands.length} commands, ${meta.filesEdited.length} file edits, ${meta.errors.length} errors`);
+  if (meta.gitDiffStat) {
+    const { filesChanged, insertions, deletions } = meta.gitDiffStat;
+    parts.push(`Git diff: ${filesChanged} files changed, +${insertions}/-${deletions}`);
+  }
 
   if (conventions.length > 0) {
     parts.push(`${conventions.length} conventions detected`);

@@ -3,6 +3,7 @@
 import { storage } from "../storage/index.js";
 import { detectProject } from "../project-detection/index.js";
 import { getConfig } from "../config/index.js";
+import { redactor } from "../privacy/index.js";
 import type { ProjectContext } from "../types.js";
 
 export interface InjectedContext {
@@ -20,13 +21,14 @@ export async function handleSessionStart(cwd?: string): Promise<InjectedContext>
 
   // Load global taste
   const globalTaste = config.contextInjection.includeGlobalTaste
-    ? await storage.readTaste()
+    ? redactor.redact(await storage.readTaste())
     : "";
 
   // Load project context
   let projectContext: ProjectContext | null = null;
   if (config.contextInjection.includeProjectContext) {
-    projectContext = await storage.readProjectContext(project.slug);
+    const savedContext = await storage.readProjectContext(project.slug);
+    projectContext = savedContext && redactor.redactObject(savedContext);
   }
 
   // Build system prompt addition

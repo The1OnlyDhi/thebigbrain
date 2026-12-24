@@ -71,9 +71,9 @@ export async function extractLLM(meta: SessionMeta): Promise<Partial<ExtractedKn
     const result = await model.generateContent(prompt);
     const response = result.response.text();
 
-    return parseLLMResponse(response, meta);
-  } catch (error) {
-    console.error("[TheBigBrain] LLM extraction failed:", error);
+    return parseLLMResponse(response);
+  } catch {
+    console.error("[TheBigBrain] LLM extraction failed.");
     return {};
   }
 }
@@ -86,7 +86,7 @@ function buildPrompt(meta: SessionMeta): string {
 
   const filesEdited = meta.filesEdited
     .slice(-20)
-    .map(f => `- ${f.operation} | ${f.path} (${f.linesChanged || "?"} lines)`)
+    .map(f => `- ${f.operation} | ${redactor.redact(f.path)} (${f.linesChanged || "?"} lines)`)
     .join("\n");
 
   const errors = meta.errors
@@ -99,19 +99,19 @@ function buildPrompt(meta: SessionMeta): string {
     : "Not available";
 
   return EXTRACTION_PROMPT
-    .replace("{sessionId}", meta.id)
-    .replace("{projectSlug}", meta.projectSlug)
+    .replace("{sessionId}", () => redactor.redact(meta.id))
+    .replace("{projectSlug}", () => redactor.redact(meta.projectSlug))
     .replace("{durationMs}", String(meta.durationMs || 0))
     .replace("{commandCount}", String(meta.commands.length))
     .replace("{fileCount}", String(meta.filesEdited.length))
     .replace("{errorCount}", String(meta.errors.length))
-    .replace("{commands}", commands || "None")
-    .replace("{filesEdited}", filesEdited || "None")
-    .replace("{errors}", errors || "None")
+    .replace("{commands}", () => commands || "None")
+    .replace("{filesEdited}", () => filesEdited || "None")
+    .replace("{errors}", () => errors || "None")
     .replace("{gitDiffStat}", gitDiff);
 }
 
-function parseLLMResponse(response: string, meta: SessionMeta): Partial<ExtractedKnowledge> {
+function parseLLMResponse(response: string): Partial<ExtractedKnowledge> {
   try {
     // Extract JSON from response (handle potential markdown code fences)
     const jsonMatch = response.match(/\{[\s\S]*\}/);
@@ -134,8 +134,8 @@ function parseLLMResponse(response: string, meta: SessionMeta): Partial<Extracte
       })) as any[],
       summary: parsed.summary || "LLM extraction completed",
     };
-  } catch (error) {
-    console.error("[TheBigBrain] Failed to parse LLM response:", error);
+  } catch {
+    console.error("[TheBigBrain] Failed to parse LLM response.");
     return { summary: "LLM extraction failed to parse" };
   }
 }

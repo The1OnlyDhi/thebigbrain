@@ -1,0 +1,71 @@
+import { strict as assert } from "node:assert";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { it } from "node:test";
+
+it("redacts session files, Gemini payloads and replies, and recalled Markdown", async t => {
+  const root = mkdtempSync(join(tmpdir(), "thebigbrain-privacy-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const configPath = join(root, "config.json");
+  writeFileSync(configPath, JSON.stringify({
+    storage: { rootPath: root },
+    extraction: { enabled: true, ruleBased: false, llmBased: true },
+    privacy: { enabled: true },
+    hooks: { enabled: true },
+  }));
+  process.env.THEBIGBRAIN_CONFIG = configPath;
+  process.env.THEBIGBRAIN_STORAGE_ROOT = root;
+  process.env.THEBIGBRAIN_LLM_API_KEY = "fake-test-credential";
+  for (const name of ["THEBIGBRAIN_EXTRACTION_ENABLED", "THEBIGBRAIN_PRIVACY_ENABLED", "THEBIGBRAIN_HOOKS_ENABLED"]) {
+    delete process.env[name];
+  }
+
+  const { handleSessionEnd } = await import("../../src/hooks/session-end.js");
+  const { handleSessionStart } = await import("../../src/hooks/session-start.js");
+  const { runExtraction } = await import("../../src/extractor/index.js");
+  const { detectProject } = await import("../../src/project-detection/index.js");
+  const { storage } = await import("../../src/storage/index.js");
+  const apiKey = `AIza${"x".repeat(35)}`;
+  const pemBody = "FAKE-PRIVATE-KEY-BODY";
+  const email = "example@thebigbrain.test";
+  const timestamp = new Date().toISOString();
+  const meta = {
+    id: "privacy-test",
+    projectSlug: detectProject(root).slug,
+    startedAt: timestamp,
+    commands: [{ command: `echo ${apiKey}`, timestamp }],
+    filesEdited: [{ path: join(root, `notes-${email}.md`), operation: "edit" as const, timestamp }],
+    errors: [{
+      message: `-----BEGIN PRIVATE KEY-----\n${pemBody}\n-----END PRIVATE KEY-----`,
+      timestamp,
+    }],
+    workingDirectory: root,
+  };
+
+  await handleSessionEnd(meta);
+  const session = readFileSync(join(root, "sessions", `${meta.id}.json`), "utf8");
+  assert.doesNotMatch(session, /AIza|FAKE-PRIVATE-KEY-BODY|example@/);
+  assert.match(session, /REDACTED_API_KEY/);
+  assert.match(session, /REDACTED_PRIVATE_KEY/);
+  assert.match(session, /REDACTED_EMAIL/);
+  assert.equal(JSON.parse(session).workingDirectory, ".");
+
+  await storage.updateProjectContext(meta.projectSlug, { context: `Release codename: ORBIT. Contact: ${email}` });
+  const { systemPromptAddition } = await handleSessionStart(root);
+  assert.match(systemPromptAddition, /Release codename: ORBIT/);
+  assert.match(systemPromptAddition, /REDACTED_EMAIL/);
+  assert.ok(!systemPromptAddition.includes(email));
+
+  const fetchMock = t.mock.method(globalThis, "fetch", async (_url, options) => {
+    assert.doesNotMatch(String(options?.body), /AIza|FAKE-PRIVATE-KEY-BODY|example@/);
+    assert.match(String(options?.body), /REDACTED_PRIVATE_KEY/);
+    return Response.json({
+      candidates: [{ content: { role: "model", parts: [{ text: JSON.stringify({ summary: `Contact ${email}` }) }] } }],
+    });
+  });
+  await runExtraction(meta);
+  assert.equal(fetchMock.mock.callCount(), 1);
+  assert.equal((await storage.readExtractedKnowledge(meta.id))?.summary, "Contact [REDACTED_EMAIL]");
+  assert.equal((await storage.readProjectContext(meta.projectSlug))?.sessionIndex[0]?.summary, "Contact [REDACTED_EMAIL]");
+});

@@ -4,6 +4,7 @@ import { storage } from "../storage/index.js";
 import { extractRules } from "./rule-based.js";
 import { extractLLM } from "./llm-based.js";
 import { getConfig } from "../config/index.js";
+import { redactor } from "../privacy/index.js";
 import type { SessionMeta, ExtractedKnowledge, ProjectContext, Convention, Decision, Pattern, Gotcha, ToolUsage } from "../types.js";
 
 interface RuleResult {
@@ -34,16 +35,19 @@ export async function runExtraction(meta: SessionMeta): Promise<ExtractedKnowled
   ]);
 
   // Merge results
-  const merged: ExtractedKnowledge = {
-    sessionId: meta.id,
-    projectSlug: meta.projectSlug,
-    extractedAt: new Date().toISOString(),
+  const extracted = redactor.redactObject({
     conventions: mergeConventions(ruleResult.conventions || [], llmResult.conventions || []),
     decisions: mergeDecisions(llmResult.decisions || []),
     patterns: ruleResult.patterns || [],
     gotchas: llmResult.gotchas || [],
     tools: ruleResult.tools || [],
     summary: llmResult.summary || ruleResult.summary || "Extraction completed",
+  });
+  const merged: ExtractedKnowledge = {
+    ...extracted,
+    sessionId: meta.id,
+    projectSlug: meta.projectSlug,
+    extractedAt: new Date().toISOString(),
   };
 
   // Save extracted knowledge

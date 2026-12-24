@@ -1,7 +1,7 @@
 /** SessionEnd hook - captures session metadata and triggers extraction */
 
 import { storage } from "../storage/index.js";
-import { detectProject } from "../project-detection/index.js";
+import { isAbsolute, relative, resolve, sep } from "node:path";
 import { redactor } from "../privacy/index.js";
 import { getConfig } from "../config/index.js";
 import { runExtraction } from "../extractor/index.js";
@@ -33,14 +33,33 @@ export async function handleSessionEnd(sessionData: SessionData): Promise<void> 
     startedAt: sessionData.startedAt,
     endedAt,
     durationMs,
-    commands: sessionData.commands.map(redactCommand),
+    commands: sessionData.commands,
     filesEdited: sessionData.filesEdited,
-    errors: sessionData.errors.map(redactError),
+    errors: sessionData.errors,
     workingDirectory: sessionData.workingDirectory,
   };
 
   // Redact sensitive data
-  const redactedMeta = redactor.redactObject(meta);
+  const redactedMeta = config.privacy.enabled
+    ? {
+        ...meta,
+        commands: sessionData.commands.map(command => redactor.redactObject(command)),
+        errors: sessionData.errors.map(error => redactor.redactObject(error)),
+        filesEdited: sessionData.filesEdited.map(edit => {
+          const path = relative(
+            sessionData.workingDirectory,
+            resolve(sessionData.workingDirectory, edit.path)
+          );
+          return {
+            ...edit,
+            path: path === ".." || path.startsWith(`..${sep}`) || isAbsolute(path)
+              ? "[REDACTED_EXTERNAL_PATH]"
+              : redactor.redact(path),
+          };
+        }),
+        workingDirectory: ".",
+      }
+    : meta;
 
   // Save session log
   await storage.writeSession(redactedMeta);
@@ -61,27 +80,12 @@ export async function handleSessionEnd(sessionData: SessionData): Promise<void> 
 
   // Trigger extraction (async, don't block)
   if (config.extraction.enabled) {
-    runExtraction(redactedMeta).catch(err => {
-      console.error("[TheBigBrain] Extraction failed:", err);
+    runExtraction(redactedMeta).catch(() => {
+      console.error("[TheBigBrain] Extraction failed.");
     });
   }
 
   console.log(`[TheBigBrain] Session ${sessionData.id} saved (${durationMs}ms, ${sessionData.commands.length} commands)`);
-}
-
-function redactCommand(cmd: CommandRecord): CommandRecord {
-  return {
-    ...cmd,
-    command: redactor.redact(cmd.command),
-  };
-}
-
-function redactError(err: ErrorRecord): ErrorRecord {
-  return {
-    ...err,
-    message: redactor.redact(err.message),
-    stack: err.stack ? redactor.redact(err.stack) : undefined,
-  };
 }
 
 /** Helper to collect session data during a session */

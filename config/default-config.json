@@ -11,12 +11,12 @@
     "patterns": [
       {
         "name": "api-key",
-        "pattern": "(api[_-]?key|apikey|apiKey|apiSecret|access[_-]?token|secret[_-]?key)\\s*[:=]\\s*[\"']?([a-zA-Z0-9_-]{20,})[\"']?",
+        "pattern": "(?:api[_-]?(?:key|secret)|access[_-]?token|secret[_-]?key)[\"']?\\s*[:=]\\s*(?:\"[^\"\\r\\n]*\"|'[^'\\r\\n]*'|[^\\s,;\"']+)|AIza[A-Za-z0-9_-]{35}",
         "replacement": "[REDACTED_API_KEY]"
       },
       {
         "name": "password",
-        "pattern": "(password|passwd|pwd)\\s*[:=]\\s*[\"']?([^\"'\\s]{8,})[\"']?",
+        "pattern": "\\b(?:password|passwd|pwd)[\"']?\\s*[:=]\\s*(?:\"[^\"\\r\\n]*\"|'[^'\\r\\n]*'|[^\\s,;\"']+)",
         "replacement": "[REDACTED_PASSWORD]"
       },
       {
@@ -26,7 +26,7 @@
       },
       {
         "name": "private-key",
-        "pattern": "-----BEGIN (RSA |EC |DSA |OPENSSH )?PRIVATE KEY-----",
+        "pattern": "-----BEGIN ((?:RSA |EC |DSA |OPENSSH |ENCRYPTED |PGP )?PRIVATE KEY(?: BLOCK)?)-----[\\s\\S]*?(?:-----END \\1-----|$)",
         "replacement": "[REDACTED_PRIVATE_KEY]"
       },
       {
@@ -36,8 +36,13 @@
       },
       {
         "name": "generic-token",
-        "pattern": "(token|bearer)\\s*[:=]\\s*[\"']?([a-zA-Z0-9._-]{30,})[\"']?",
+        "pattern": "\\b(?:token|bearer)[\"']?(?:\\s*[:=]\\s*|\\s+)[\"']?[A-Za-z0-9._~+/-]{20,}=*[\"']?",
         "replacement": "[REDACTED_TOKEN]"
+      },
+      {
+        "name": "email",
+        "pattern": "\\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}\\b",
+        "replacement": "[REDACTED_EMAIL]"
       }
     ],
     "customPatterns": []

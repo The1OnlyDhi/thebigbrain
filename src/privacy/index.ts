@@ -1,6 +1,6 @@
 /** Privacy redaction for sensitive data */
 
-import type { PrivacyConfig, PrivacyPattern } from "../types.js";
+import type { PrivacyConfig } from "../types.js";
 import { getConfig } from "../config/index.js";
 
 export class PrivacyRedactor {
@@ -21,7 +21,7 @@ export class PrivacyRedactor {
     for (let i = 0; i < this.patterns.length; i++) {
       const pattern = this.patterns[i];
       const replacement = this.replacements[i];
-      if (pattern && replacement) {
+      if (pattern && replacement !== undefined) {
         result = result.replace(pattern, replacement);
       }
     }
@@ -46,8 +46,8 @@ export class PrivacyRedactor {
   }
 
   /** Check if text contains potential secrets (for warnings) */
-  detectSecrets(text: string): { pattern: string; match: string }[] {
-    const findings: { pattern: string; match: string }[] = [];
+  detectSecrets(text: string): { pattern: string }[] {
+    const findings: { pattern: string }[] = [];
     const cfg = getConfig().privacy;
     const allPatterns = [...cfg.patterns, ...cfg.customPatterns];
 
@@ -55,9 +55,7 @@ export class PrivacyRedactor {
       const regex = new RegExp(p.pattern, "gi");
       const matches = text.match(regex);
       if (matches) {
-        for (const match of matches) {
-          findings.push({ pattern: p.name, match: match.slice(0, 50) });
-        }
+        findings.push({ pattern: p.name });
       }
     }
     return findings;

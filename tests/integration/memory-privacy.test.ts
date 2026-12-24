@@ -24,6 +24,7 @@ it("redacts session files, Gemini payloads and replies, and recalled Markdown", 
   const { handleSessionEnd } = await import("../../src/hooks/session-end.js");
   const { handleSessionStart } = await import("../../src/hooks/session-start.js");
   const { runExtraction } = await import("../../src/extractor/index.js");
+  const { extractLLM } = await import("../../src/extractor/llm-based.js");
   const { detectProject } = await import("../../src/project-detection/index.js");
   const { storage } = await import("../../src/storage/index.js");
   const apiKey = `AIza${"x".repeat(35)}`;
@@ -66,12 +67,31 @@ it("redacts session files, Gemini payloads and replies, and recalled Markdown", 
   const fetchMock = t.mock.method(globalThis, "fetch", async (_url, options) => {
     assert.doesNotMatch(String(options?.body), /AIza|FAKE-PRIVATE-KEY-BODY|example@/);
     assert.match(String(options?.body), /REDACTED_PRIVATE_KEY/);
+    assert.match(String(options?.body), /Keep drafts for seven days/);
+    assert.doesNotMatch(String(options?.body), /transcript@example\.test/);
+    assert.match(String(options?.body), /Owner: \[REDACTED_EMAIL\]/);
     return Response.json({
-      candidates: [{ content: { role: "model", parts: [{ text: JSON.stringify({ summary: `Contact ${email}` }) }] } }],
+      candidates: [{ content: { role: "model", parts: [{ text: JSON.stringify({
+        summary: `Contact ${email}`,
+        patterns: [{
+          name: "draft-retention",
+          description: "Drafts are kept for seven days.",
+          occurrences: 1,
+          files: [],
+          confidence: 0.9,
+        }],
+      }) }] } }],
     });
   });
-  await runExtraction(meta);
+  await runExtraction(meta, "User: Keep drafts for seven days. Owner: transcript@example.test");
   assert.equal(fetchMock.mock.callCount(), 1);
-  assert.equal((await storage.readExtractedKnowledge(meta.id))?.summary, "Contact [REDACTED_EMAIL]");
+  const extracted = await storage.readExtractedKnowledge(meta.id);
+  assert.equal(extracted?.summary, "Contact [REDACTED_EMAIL]");
+  assert.equal(extracted?.patterns[0]?.name, "draft-retention");
   assert.equal((await storage.readProjectContext(meta.projectSlug))?.sessionIndex[0]?.summary, "Contact [REDACTED_EMAIL]");
+
+  fetchMock.mock.mockImplementation(async () => Response.json({
+    candidates: [{ content: { role: "model", parts: [{ text: '{"summary":"Okay","decisions":[{"title":"Incomplete"}]}' }] } }],
+  }));
+  assert.deepEqual(await extractLLM(meta), {});
 });

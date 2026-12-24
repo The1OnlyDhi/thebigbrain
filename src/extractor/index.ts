@@ -18,10 +18,14 @@ interface LLMResult {
   decisions?: Decision[];
   gotchas?: Gotcha[];
   conventions?: Convention[];
+  patterns?: Pattern[];
   summary?: string;
 }
 
-export async function runExtraction(meta: SessionMeta): Promise<ExtractedKnowledge | null> {
+export async function runExtraction(
+  meta: SessionMeta,
+  transcript?: string
+): Promise<ExtractedKnowledge | null> {
   const config = getConfig();
 
   if (!config.extraction.enabled) return null;
@@ -31,14 +35,14 @@ export async function runExtraction(meta: SessionMeta): Promise<ExtractedKnowled
   // Run both extractors in parallel
   const [ruleResult, llmResult] = await Promise.all([
     config.extraction.ruleBased ? Promise.resolve(extractRules(meta)) : Promise.resolve({} as RuleResult),
-    config.extraction.llmBased ? extractLLM(meta) : Promise.resolve({} as LLMResult),
+    config.extraction.llmBased ? extractLLM(meta, transcript) : Promise.resolve({} as LLMResult),
   ]);
 
   // Merge results
   const extracted = redactor.redactObject({
     conventions: mergeConventions(ruleResult.conventions || [], llmResult.conventions || []),
     decisions: mergeDecisions(llmResult.decisions || []),
-    patterns: ruleResult.patterns || [],
+    patterns: [...(ruleResult.patterns || []), ...(llmResult.patterns || [])],
     gotchas: llmResult.gotchas || [],
     tools: ruleResult.tools || [],
     summary: llmResult.summary || ruleResult.summary || "Extraction completed",

@@ -65,6 +65,9 @@ it("redacts session files, Gemini payloads and replies, and recalled Markdown", 
   assert.ok(!systemPromptAddition.includes(email));
 
   const fetchMock = t.mock.method(globalThis, "fetch", async (_url, options) => {
+    const request = JSON.parse(String(options?.body));
+    assert.equal(request.generationConfig.responseMimeType, "application/json");
+    assert.ok(request.generationConfig.responseSchema.required.includes("decisions"));
     assert.doesNotMatch(String(options?.body), /AIza|FAKE-PRIVATE-KEY-BODY|example@/);
     assert.match(String(options?.body), /REDACTED_PRIVATE_KEY/);
     assert.match(String(options?.body), /Keep drafts for seven days/);

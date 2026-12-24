@@ -1,15 +1,12 @@
 # TheBigBrain 🧠
 
-Cross-session memory brain for OpenCode — learns your taste, domain knowledge, and workflow vibes across sessions.
+Local Markdown memory for OpenCode V2. The plugin loads your saved preferences and project knowledge into new chats.
 
 ## Features
 
-- **Persistent Memory**: Remembers your coding preferences, project context, and decisions across sessions
+- **Persistent Memory**: Loads saved preferences, project context, and decisions across sessions
 - **Project-Aware**: Automatically detects projects via git remote and isolates knowledge per project
-- **Privacy-First**: Redacts secrets, API keys, passwords, and PII before storage
-- **AI-Powered Extraction**: Uses Google Gemini to extract decisions, patterns, and gotchas from sessions
-- **Rule-Based Fallback**: Works without API keys for basic convention detection
-- **Hook Integration**: Auto-loads context on session start, captures on session end
+- **Hook Integration**: Adds saved memory to model requests in normal OpenCode chat
 
 ## Architecture
 
@@ -19,9 +16,7 @@ Cross-session memory brain for OpenCode — learns your taste, domain knowledge,
 │   └── taste.md              # Your global preferences (code style, tools, mental models)
 ├── projects/
 │   └── {project-slug}/
-│       ├── context.md        # Domain knowledge narrative
-│       ├── decisions.md      # Architectural decisions (ADR-style)
-│       └── gotchas.md        # Tribal knowledge, traps, workarounds
+│       └── context.md        # Domain knowledge, decisions, and gotchas
 └── sessions/
     ├── {session-id}.json     # Raw session metadata
     └── {session-id}.extracted.json  # Extracted knowledge
@@ -31,56 +26,57 @@ Cross-session memory brain for OpenCode — learns your taste, domain knowledge,
 
 ```bash
 # Clone and install
-git clone https://github.com/The1OnlyDhi/thebigbrain
+git clone --branch master https://github.com/The1OnlyDhi/thebigbrain.git
 cd thebigbrain
 pnpm install
 pnpm build
 
-# Install CLI globally
-pnpm link --global
-
-# Initialize brain storage
-brain init
-
-# Install OpenCode hooks
-./scripts/install-hooks.sh
+pnpm cli init
 ```
+
+Add the absolute path to `dist/hooks` to the `plugins` array in your OpenCode
+`opencode.json(c)`. Use the global config for all projects, or the project config
+for a single workspace. Keep existing entries.
+
+```jsonc
+{
+  "$schema": "https://opencode.ai/config.json",
+  "plugins": ["C:/Users/you/Documents/thebigbrain/dist/hooks"]
+}
+```
+
+To uninstall, remove that entry from the array. Your Markdown files stay in place.
 
 ## Configuration
-
-Set your Google Gemini API key for AI-powered extraction:
-
-```bash
-export GOOGLE_GENERATIVE_AI_API_KEY=your_api_key
-```
 
 Optional: Custom config at `~/.thebigbrain/config.json` or `.thebigbrain.json` in project root.
 
 ## Usage
 
-### Automatic (via hooks)
-Once hooks are installed, TheBigBrain automatically:
-- Injects relevant context when you start a session
-- Captures session metadata when you end a session
-- Extracts knowledge and updates project context
+### In OpenCode
+
+Edit `global/taste.md` to add a preference, then start a new OpenCode chat and
+ask about it. The plugin also reads the current project's `context.md` when
+present. Automatic capture of OpenCode chats and Gemini extraction are still in
+development.
 
 ### Manual commands
 
 ```bash
 # Check health
-brain doctor
+pnpm cli doctor
 
 # Show project context
-brain show my-project
+pnpm cli show my-project
 
 # View global taste
-brain taste
+pnpm cli taste
 
 # Detect current project
-brain detect
+pnpm cli detect
 
-# Validate config
-brain config
+# Show config
+pnpm cli config
 ```
 
 ## Privacy
@@ -92,13 +88,6 @@ Built-in redaction patterns for:
 - Bearer tokens
 
 Add custom patterns in config.
-
-## How It Works
-
-1. **SessionStart**: Detects project → loads global taste + project context → injects into system prompt
-2. **During Session**: OpenCode tracks commands, file edits, errors (via session collector)
-3. **SessionEnd**: Saves session log → runs extractor (rules + LLM) → updates project context
-4. **Next Session**: Context automatically available
 
 ## Extractor
 

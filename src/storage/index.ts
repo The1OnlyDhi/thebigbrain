@@ -9,10 +9,13 @@ const stringify = dump;
 import { fileURLToPath } from "url";
 import type { ProjectContext, SessionMeta, ExtractedKnowledge, SessionIndexEntry } from "../types.js";
 import { getConfig, resolveStoragePath } from "../config/index.js";
+import { redactor } from "../privacy/index.js";
 
 const __dirname = fileURLToPath(new URL(".", import.meta.url));
 
 const FRONTMATTER_DELIMITER = "---";
+const SESSION_LOG_FILENAME = "sessions.md";
+const SESSION_LOG_HEADER = "# Session Log\n\nAppend-only record of completed sessions for this project.\n";
 
 /** Storage errors */
 export class StorageError extends Error {
@@ -192,6 +195,38 @@ updatedAt: ${new Date().toISOString()}
     const dir = join(this.projectsPath, slug);
     mkdirSafe(dir);
     appendFileSync(join(dir, "remembered.md"), `- ${note}\n`, "utf8");
+  }
+
+  /** Append a session record without changing earlier entries. Returns false if already logged. */
+  async appendSessionLog(meta: SessionMeta, knowledge?: Partial<ExtractedKnowledge>): Promise<boolean> {
+    if (!isSafeStorageName(meta.id)) {
+      throw new StorageError(`Invalid session ID: ${meta.id}`, "INVALID_SESSION_ID");
+    }
+    if (!isSafeStorageName(meta.projectSlug)) {
+      throw new StorageError(`Invalid project slug: ${meta.projectSlug}`, "INVALID_PROJECT_SLUG");
+    }
+
+    const dir = join(this.projectsPath, meta.projectSlug);
+    const path = join(dir, SESSION_LOG_FILENAME);
+    const existing = existsSync(path) ? readFileSync(path, "utf8") : "";
+    const marker = `<!-- session:${meta.id} -->`;
+    if (existing.includes(marker)) return false;
+
+    mkdirSafe(dir);
+    const entry = redactor.redact(formatSessionLogEntry(meta, knowledge));
+    const separator = existing
+      ? existing.endsWith("\n\n") ? "" : existing.endsWith("\n") ? "\n" : "\n\n"
+      : `${SESSION_LOG_HEADER}\n`;
+    appendFileSync(path, `${separator}${entry}`, "utf8");
+    return true;
+  }
+
+  readSessionLog(slug: string): string {
+    if (!isSafeStorageName(slug)) {
+      throw new StorageError(`Invalid project slug: ${slug}`, "INVALID_PROJECT_SLUG");
+    }
+    const path = join(this.projectsPath, slug, SESSION_LOG_FILENAME);
+    return existsSync(path) ? readFileSafe(path) : "";
   }
 
   async updateProjectContext(
@@ -395,6 +430,71 @@ updatedAt: ${new Date().toISOString()}
     const body = content.slice(endIndex + FRONTMATTER_DELIMITER.length);
     return { attributes: parse(frontmatter), body };
   }
+}
+
+function isSafeStorageName(value: string): boolean {
+  return /^[\w-]+$/.test(value);
+}
+
+function formatSessionLogEntry(meta: SessionMeta, knowledge?: Partial<ExtractedKnowledge>): string {
+  const lines: string[] = [
+    `<!-- session:${meta.id} -->`,
+    `## ${meta.endedAt ?? meta.startedAt} - ${meta.id}`,
+    "",
+    `- Summary: ${inlineText(knowledge?.summary || `Session ${meta.id.slice(0, 8)} completed`)}`,
+    `- Duration: ${formatDuration(meta.durationMs)}`,
+    `- Activity: ${countLabel(meta.commands.length, "command")}, ${countLabel(meta.filesEdited.length, "file edit")}, ${countLabel(meta.errors.length, "error")}`,
+  ];
+
+  if (meta.gitDiffStat) {
+    const { filesChanged, insertions, deletions } = meta.gitDiffStat;
+    lines.push(`- Git diff: ${filesChanged} files changed, +${insertions}/-${deletions}`);
+  }
+
+  const files = [...new Set(meta.filesEdited.map(file => file.path).filter(Boolean))];
+  if (files.length > 0) {
+    const shown = files.slice(0, 5).map(inlineText);
+    const more = files.length > shown.length ? ` (+${files.length - shown.length} more)` : "";
+    lines.push(`- Files edited: ${shown.join(", ")}${more}`);
+  }
+
+  addLogFindings(lines, "Decisions", knowledge?.decisions?.map(decision =>
+    `**${inlineText(decision.title)}**: ${inlineText(decision.decision)}`
+    + (decision.rationale ? ` - ${inlineText(decision.rationale)}` : "")
+  ));
+  addLogFindings(lines, "Gotchas", knowledge?.gotchas?.map(gotcha =>
+    `**[${gotcha.severity}] ${inlineText(gotcha.title)}**: ${inlineText(gotcha.description)}`
+    + (gotcha.workaround ? ` | Workaround: ${inlineText(gotcha.workaround)}` : "")
+  ));
+  addLogFindings(lines, "Conventions", knowledge?.conventions?.map(convention =>
+    `[${convention.category}] ${inlineText(convention.description)}`
+  ));
+  addLogFindings(lines, "Patterns", knowledge?.patterns?.map(pattern =>
+    `${inlineText(pattern.name)} (${pattern.occurrences}x): ${inlineText(pattern.description)}`
+  ));
+
+  return `${lines.join("\n")}\n`;
+}
+
+function addLogFindings(lines: string[], label: string, items?: string[]): void {
+  if (!items || items.length === 0) return;
+  lines.push(`- ${label}:`);
+  for (const item of items) {
+    lines.push(`  - ${item}`);
+  }
+}
+
+function inlineText(value: string): string {
+  return value.replace(/\s+/g, " ").trim();
+}
+
+function formatDuration(durationMs?: number): string {
+  if (durationMs === undefined) return "unknown";
+  return `${Math.round(durationMs / 1000)}s`;
+}
+
+function countLabel(count: number, noun: string): string {
+  return `${count} ${noun}${count === 1 ? "" : "s"}`;
 }
 
 export const storage = new BrainStorage();

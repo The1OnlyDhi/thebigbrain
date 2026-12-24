@@ -171,6 +171,69 @@ describe("storage", () => {
       assert.strictEqual(readBack?.commands.length, 1);
     });
 
+    it("appends session log entries without changing earlier entries", async () => {
+      const startedAt = "2026-12-24T10:00:00.000Z";
+      const first = {
+        id: "session-one",
+        projectSlug: "log-project",
+        startedAt,
+        endedAt: "2026-12-24T10:01:05.000Z",
+        durationMs: 65000,
+        commands: [{ command: "pnpm test", timestamp: startedAt, exitCode: 0 }],
+        filesEdited: [{ path: "src/retention.ts", timestamp: startedAt, operation: "edit" as const }],
+        errors: [],
+        workingDirectory: ".",
+      };
+
+      assert.equal(await storage.appendSessionLog(first, {
+        summary: "First session summary",
+        decisions: [{
+          title: "Draft retention",
+          context: "",
+          decision: "Keep drafts for seven days",
+          rationale: "Support review",
+          alternatives: [],
+          confidence: 1,
+        }],
+      }), true);
+      const afterFirst = storage.readSessionLog("log-project");
+      assert.match(afterFirst, /^# Session Log/);
+      assert.match(afterFirst, /<!-- session:session-one -->/);
+      assert.match(afterFirst, /Keep drafts for seven days/);
+
+      const second = {
+        ...first,
+        id: "session-two",
+        endedAt: "2026-12-24T11:00:00.000Z",
+        filesEdited: [],
+      };
+      assert.equal(await storage.appendSessionLog(second, { summary: "Second session summary" }), true);
+      const afterSecond = storage.readSessionLog("log-project");
+      assert.ok(afterSecond.startsWith(afterFirst), "earlier session entries must stay byte-identical");
+      assert.ok(afterSecond.indexOf("session-one") < afterSecond.indexOf("session-two"));
+      assert.match(afterSecond, /Second session summary/);
+    });
+
+    it("skips duplicate session log entries and rejects unsafe names", async () => {
+      const meta = {
+        id: "duplicate-session",
+        projectSlug: "log-project",
+        startedAt: new Date().toISOString(),
+        commands: [],
+        filesEdited: [],
+        errors: [],
+        workingDirectory: ".",
+      };
+      assert.equal(await storage.appendSessionLog(meta, { summary: "Original summary" }), true);
+      const before = storage.readSessionLog("log-project");
+      assert.equal(await storage.appendSessionLog(meta, { summary: "Replacement summary" }), false);
+      assert.equal(storage.readSessionLog("log-project"), before);
+
+      await assert.rejects(storage.appendSessionLog({ ...meta, id: "../escape" }), /Invalid session ID/);
+      await assert.rejects(storage.appendSessionLog({ ...meta, projectSlug: "../escape" }), /Invalid project slug/);
+      assert.throws(() => storage.readSessionLog("../escape"), /Invalid project slug/);
+    });
+
     it("writes and reads extracted knowledge atomically", async () => {
       const knowledge = {
         sessionId: "test-session-456",

@@ -5,6 +5,7 @@ import { isAbsolute, relative, resolve, sep } from "node:path";
 import { redactor } from "../privacy/index.js";
 import { getConfig } from "../config/index.js";
 import { runExtraction } from "../extractor/index.js";
+import { extractRules } from "../extractor/rule-based.js";
 import type { SessionMeta, CommandRecord, FileEditRecord, ErrorRecord } from "../types.js";
 
 interface SessionData {
@@ -61,8 +62,12 @@ export async function handleSessionEnd(sessionData: SessionData): Promise<void> 
       }
     : meta;
 
-  // Save session log
+  // Save session metadata and append the readable session log
   await storage.writeSession(redactedMeta);
+  const logKnowledge = config.extraction.enabled && config.extraction.ruleBased
+    ? extractRules(redactedMeta)
+    : undefined;
+  await storage.appendSessionLog(redactedMeta, logKnowledge);
 
   // Check minimum duration for extraction
   if (durationMs < config.extraction.minSessionDurationMs) {

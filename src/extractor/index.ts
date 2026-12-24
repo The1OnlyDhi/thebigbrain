@@ -66,6 +66,8 @@ export async function runExtraction(
     }, ...current.sessionIndex.filter(entry => entry.id !== meta.id)].slice(0, 100),
   }));
 
+  await storage.appendSessionLog(meta, merged);
+
   console.log(`[TheBigBrain] Extraction complete: ${merged.decisions.length} decisions, ${merged.gotchas.length} gotchas, ${merged.conventions.length} conventions`);
 
   return merged;

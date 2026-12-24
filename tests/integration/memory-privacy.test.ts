@@ -52,6 +52,11 @@ it("redacts session files, Gemini payloads and replies, and recalled Markdown", 
   assert.match(session, /REDACTED_EMAIL/);
   assert.equal(JSON.parse(session).workingDirectory, ".");
 
+  const sessionLog = storage.readSessionLog(meta.projectSlug);
+  assert.match(sessionLog, /<!-- session:privacy-test -->/);
+  assert.match(sessionLog, /\[REDACTED_EMAIL\]/);
+  assert.doesNotMatch(sessionLog, /AIza|FAKE-PRIVATE-KEY-BODY|example@/);
+
   storage.appendProjectNote(meta.projectSlug, `Maintainer: ${email}`);
   const notesOnly = await handleSessionStart(root);
   assert.equal(notesOnly.projectContext, null);
@@ -92,6 +97,7 @@ it("redacts session files, Gemini payloads and replies, and recalled Markdown", 
   assert.equal(extracted?.summary, "Contact [REDACTED_EMAIL]");
   assert.equal(extracted?.patterns[0]?.name, "draft-retention");
   assert.equal((await storage.readProjectContext(meta.projectSlug))?.sessionIndex[0]?.summary, "Contact [REDACTED_EMAIL]");
+  assert.equal(storage.readSessionLog(meta.projectSlug).match(/<!-- session:privacy-test -->/g)?.length, 1);
 
   const fresh = { ...meta, id: "fresh-session", projectSlug: "fresh-project", durationMs: 12345 };
   await storage.writeSession(fresh);
@@ -111,6 +117,10 @@ it("redacts session files, Gemini payloads and replies, and recalled Markdown", 
   assert.deepEqual(freshContext?.sessionIndex.map(({ id, durationMs }) => ({ id, durationMs })), [
     { id: fresh.id, durationMs: 12345 },
   ]);
+  const freshLog = storage.readSessionLog(fresh.projectSlug);
+  assert.equal(freshLog.match(/<!-- session:fresh-session -->/g)?.length, 1);
+  assert.match(freshLog, /Configured draft retention\./);
+  assert.match(freshLog, /Keep drafts for seven days/);
 
   fetchMock.mock.mockImplementation(async () => Response.json({
     candidates: [{ content: { role: "model", parts: [{ text: '{"summary":"Okay","decisions":[{"title":"Incomplete"}]}' }] } }],

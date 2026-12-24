@@ -177,6 +177,7 @@ export interface ProjectContext {
   decisions: Decision[];
   gotchas: Gotcha[];
   conventions: Convention[];
+  patterns?: Pattern[];
   sessionIndex: SessionIndexEntry[];
 }
 

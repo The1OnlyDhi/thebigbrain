@@ -93,6 +93,25 @@ it("redacts session files, Gemini payloads and replies, and recalled Markdown", 
   assert.equal(extracted?.patterns[0]?.name, "draft-retention");
   assert.equal((await storage.readProjectContext(meta.projectSlug))?.sessionIndex[0]?.summary, "Contact [REDACTED_EMAIL]");
 
+  const fresh = { ...meta, id: "fresh-session", projectSlug: "fresh-project", durationMs: 12345 };
+  await storage.writeSession(fresh);
+  fetchMock.mock.mockImplementation(async () => Response.json({
+    candidates: [{ content: { role: "model", parts: [{ text: JSON.stringify({
+      summary: "Configured draft retention.",
+      decisions: [{
+        title: "Draft retention", context: "", decision: "Keep drafts for seven days",
+        rationale: "", alternatives: [], confidence: 1,
+      }],
+    }) }] } }],
+  }));
+  await Promise.all([runExtraction(fresh.id), runExtraction(fresh.id)]);
+  const freshContext = await storage.readProjectContext(fresh.projectSlug);
+  assert.equal(freshContext?.decisions.length, 1);
+  assert.equal(freshContext?.decisions[0]?.decision, "Keep drafts for seven days");
+  assert.deepEqual(freshContext?.sessionIndex.map(({ id, durationMs }) => ({ id, durationMs })), [
+    { id: fresh.id, durationMs: 12345 },
+  ]);
+
   fetchMock.mock.mockImplementation(async () => Response.json({
     candidates: [{ content: { role: "model", parts: [{ text: '{"summary":"Okay","decisions":[{"title":"Incomplete"}]}' }] } }],
   }));

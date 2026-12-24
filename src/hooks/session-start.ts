@@ -100,6 +100,14 @@ function buildSystemPromptAddition(
       projectSections.push(`## RECENT DECISIONS\n${decisions}`);
     }
 
+    const workflow = [
+      ...projectContext.conventions.slice(0, 5),
+      ...(projectContext.patterns ?? []).slice(0, 5),
+    ];
+    if (workflow.length > 0) {
+      projectSections.push(`## PROJECT WORKFLOW\n${workflow.map(item => `- ${item.description}`).join("\n")}`);
+    }
+
     if (projectSections.length > 0) {
       const projectContent = projectSections.join("\n\n");
       const projectBudget = maxTokens * 0.6 - estimateTokens(projectNotes);

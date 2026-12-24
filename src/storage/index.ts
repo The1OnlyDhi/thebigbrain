@@ -98,6 +98,7 @@ export class BrainStorage {
   private projectsPath: string;
   private sessionsPath: string;
   private globalPath: string;
+  private projectUpdates = new Map<string, Promise<ProjectContext>>();
 
   constructor() {
     const config = getConfig();
@@ -193,11 +194,25 @@ updatedAt: ${new Date().toISOString()}
     appendFileSync(join(dir, "remembered.md"), `- ${note}\n`, "utf8");
   }
 
-  async updateProjectContext(slug: string, updates: Partial<ProjectContext>): Promise<ProjectContext> {
-    const existing = (await this.readProjectContext(slug)) || this.createEmptyProjectContext(slug);
-    const merged = { ...existing, ...updates, updatedAt: new Date().toISOString() };
-    await this.writeProjectContext(merged);
-    return merged;
+  async updateProjectContext(
+    slug: string,
+    updates: Partial<ProjectContext> | ((current: ProjectContext) => Partial<ProjectContext>)
+  ): Promise<ProjectContext> {
+    const pending = this.projectUpdates.get(slug);
+    const update = (async () => {
+      await pending?.catch(() => undefined);
+      const existing = (await this.readProjectContext(slug)) || this.createEmptyProjectContext(slug);
+      const changes = typeof updates === "function" ? updates(existing) : updates;
+      const merged = { ...existing, ...changes, updatedAt: new Date().toISOString() };
+      await this.writeProjectContext(merged);
+      return merged;
+    })();
+    this.projectUpdates.set(slug, update);
+    try {
+      return await update;
+    } finally {
+      if (this.projectUpdates.get(slug) === update) this.projectUpdates.delete(slug);
+    }
   }
 
   async addSessionToIndex(slug: string, entry: SessionIndexEntry): Promise<void> {
@@ -307,6 +322,7 @@ updatedAt: ${new Date().toISOString()}
       decisions: attributes.decisions || [],
       gotchas: attributes.gotchas || [],
       conventions: attributes.conventions || [],
+      ...(attributes.patterns ? { patterns: attributes.patterns } : {}),
       sessionIndex: attributes.sessionIndex || [],
     };
   }
@@ -320,6 +336,7 @@ updatedAt: ${new Date().toISOString()}
       decisions: context.decisions,
       gotchas: context.gotchas,
       conventions: context.conventions,
+      ...(context.patterns ? { patterns: context.patterns } : {}),
       sessionIndex: context.sessionIndex,
     };
     return `${FRONTMATTER_DELIMITER}\n${stringify(frontmatter)}${FRONTMATTER_DELIMITER}\n\n${context.context}\n`;

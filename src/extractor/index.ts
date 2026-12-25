@@ -23,12 +23,16 @@ export async function runExtraction(
 
   console.log(`[TheBigBrain] Running extraction for session ${meta.id}...`);
 
+  // Redact before either extractor sees the transcript. Labeled secrets only match
+  // privacy patterns while the label and value are still together.
+  const safeTranscript = transcript === undefined ? undefined : redactor.redact(transcript);
+
   // Run both extractors in parallel
   const ruleResult: Partial<ExtractedKnowledge> = config.extraction.ruleBased
-    ? extractRules(meta, transcript)
+    ? extractRules(meta, safeTranscript)
     : {};
   const llmResult: Partial<ExtractedKnowledge> = config.extraction.llmBased
-    ? await extractLLM(meta, transcript)
+    ? await extractLLM(meta, safeTranscript)
     : {};
 
   // Merge results

@@ -26,7 +26,7 @@ Local Markdown memory for OpenCode V2. The plugin loads your saved preferences a
 
 ```bash
 # Clone and install
-git clone --branch master https://github.com/The1OnlyDhi/thebigbrain.git
+git clone --branch main https://github.com/The1OnlyDhi/thebigbrain.git
 cd thebigbrain
 pnpm install
 pnpm build
@@ -60,8 +60,12 @@ Optional: Custom config at `~/.thebigbrain/config.json` or `.thebigbrain.json` i
 
 Edit `global/taste.md` to add a preference, then start a new OpenCode chat and
 ask about it. The plugin also reads the current project's `context.md` when
-present. Automatic capture of OpenCode chats and Gemini extraction are still in
-development.
+present. Completed conversations can contribute to project memory. Use
+`/brain-remember <note>` for a durable note or `/brain-context <note>` for
+temporary context in the current chat.
+
+See [specification](docs/SPEC.md), [architecture](docs/ARCHITECTURE.md),
+[privacy](docs/PRIVACY.md), and [validation](docs/VALIDATION.md).
 
 ### Manual commands
 
@@ -124,6 +128,9 @@ pnpm build
 
 # Run tests
 pnpm test
+
+# Preview the changelog from Conventional Commits; pass a Git range for later releases
+pnpm changelog
 
 # Lint
 pnpm lint

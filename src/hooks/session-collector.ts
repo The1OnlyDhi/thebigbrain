@@ -2,7 +2,6 @@
 
 import { randomUUID } from "crypto";
 import { detectProject } from "../project-detection/index.js";
-import { getConfig } from "../config/index.js";
 import { handleSessionEnd } from "./session-end.js";
 import type { CommandRecord, FileEditRecord, ErrorRecord } from "../types.js";
 

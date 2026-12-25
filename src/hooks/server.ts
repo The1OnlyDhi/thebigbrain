@@ -20,7 +20,8 @@ export default Plugin.define({
           }
 
           const { detectProject } = await import("../project-detection/index.js");
-          const { slug } = detectProject(ctx.location.directory);
+          const session = await ctx.session.get({ sessionID });
+          const { slug } = detectProject(session.location.directory);
           if (!slug) throw new Error("Could not identify this project.");
 
           const { redactor } = await import("../privacy/index.js");
@@ -42,7 +43,8 @@ export default Plugin.define({
         if (!getConfig().hooks.enabled) return;
 
         const { handleSessionStart } = await import("./session-start.js");
-        const { systemPromptAddition } = await handleSessionStart(ctx.location.directory);
+        const session = await ctx.session.get({ sessionID: event.sessionID });
+        const { systemPromptAddition } = await handleSessionStart(session.location.directory);
         if (systemPromptAddition) {
           event.system.push({
             type: "text",
@@ -58,7 +60,6 @@ export default Plugin.define({
       try {
         const { captureChatSession } = await import("./capture.js");
         await captureChatSession({
-          directory: ctx.location.directory,
           session: ctx.session,
         }, event.sessionID);
       } catch {

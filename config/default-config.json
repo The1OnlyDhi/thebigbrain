@@ -1,0 +1,82 @@
+{
+  "$schema": "./config-schema.json",
+  "version": 1,
+  "storage": {
+    "rootPath": "~/.opencode-brain",
+    "maxSessionLogs": 1000,
+    "maxSessionAgeDays": 365
+  },
+  "privacy": {
+    "enabled": true,
+    "patterns": [
+      {
+        "name": "api-key",
+        "pattern": "(?:api[_-]?(?:key|secret)|access[_-]?token|secret[_-]?key)[\"']?\\s*[:=]\\s*(?:\"[^\"\\r\\n]*\"|'[^'\\r\\n]*'|[^\\s,;\"']+)|AIza[A-Za-z0-9_-]{35}",
+        "replacement": "[REDACTED_API_KEY]"
+      },
+      {
+        "name": "password",
+        "pattern": "\\b(?:password|passwd|pwd)[\"']?\\s*[:=]\\s*(?:\"[^\"\\r\\n]*\"|'[^'\\r\\n]*'|[^\\s,;\"']+)",
+        "replacement": "[REDACTED_PASSWORD]"
+      },
+      {
+        "name": "connection-string",
+        "pattern": "(connection[_-]?string|database[_-]?url|db[_-]?url)\\s*[:=]\\s*[\"']?([^\"'\\s]{20,})[\"']?",
+        "replacement": "[REDACTED_CONNECTION_STRING]"
+      },
+      {
+        "name": "private-key",
+        "pattern": "-----BEGIN ((?:RSA |EC |DSA |OPENSSH |ENCRYPTED |PGP )?PRIVATE KEY(?: BLOCK)?)-----[\\s\\S]*?(?:-----END \\1-----|$)",
+        "replacement": "[REDACTED_PRIVATE_KEY]"
+      },
+      {
+        "name": "aws-key",
+        "pattern": "AKIA[0-9A-Z]{16}",
+        "replacement": "[REDACTED_AWS_KEY]"
+      },
+      {
+        "name": "generic-token",
+        "pattern": "\\b(?:token|bearer)[\"']?(?:\\s*[:=]\\s*|\\s+)[\"']?[A-Za-z0-9._~+/-]{20,}=*[\"']?",
+        "replacement": "[REDACTED_TOKEN]"
+      },
+      {
+        "name": "email",
+        "pattern": "\\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}\\b",
+        "replacement": "[REDACTED_EMAIL]"
+      }
+    ],
+    "customPatterns": []
+  },
+  "llm": {
+    "provider": "google",
+    "model": "gemini-3.5-flash-lite",
+    "apiKeyEnv": "GOOGLE_GENERATIVE_AI_API_KEY",
+    "temperature": 0.1,
+    "maxTokens": 2000,
+    "timeoutMs": 30000
+  },
+  "hooks": {
+    "enabled": true,
+    "sessionStartTimeoutMs": 5000,
+    "sessionEndTimeoutMs": 10000
+  },
+  "extraction": {
+    "enabled": true,
+    "ruleBased": true,
+    "llmBased": true,
+    "minSessionDurationMs": 60000,
+    "minCommandsForExtraction": 3
+  },
+  "projects": {
+    "autoDetect": true,
+    "detectionMethod": "git-remote",
+    "fallbackToFolderName": true
+  },
+  "contextInjection": {
+    "maxTokens": 4000,
+    "includeGlobalTaste": true,
+    "includeProjectContext": true,
+    "includeGotchas": true,
+    "includeRecentDecisions": 5
+  }
+}

@@ -378,12 +378,17 @@ program
 
 program
   .command("sync")
-  .description("Sync brain data (placeholder for future cloud sync)")
-  .option("--dry-run", "Show what would be synced")
-  .action((options) => {
-    console.log(chalk.yellow("Sync not yet implemented"));
-    if (options.dryRun) {
-      console.log("Would sync: ~/.opencode-brain/");
+  .description("Preview changes to durable Markdown memory")
+  .requiredOption("--dry-run", "Preview only; no files are transferred")
+  .option("--against <directory>", "Compare with a local snapshot (default: empty)")
+  .action(async (options) => {
+    const { previewSync } = await import("./sync-preview.js");
+    try {
+      const changes = await previewSync(resolveStoragePath(getConfig().storage.rootPath), options.against);
+      console.log(changes.length ? changes.join("\n") : "No changes.");
+    } catch (error) {
+      console.error(`Sync preview failed: ${(error as Error).message}`);
+      process.exitCode = 1;
     }
   });
 

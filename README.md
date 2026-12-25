@@ -45,7 +45,10 @@ for a single workspace. Keep existing entries.
 }
 ```
 
-To uninstall, remove that entry from the array. Your Markdown files stay in place.
+To uninstall, run `pnpm cli uninstall-hooks <path-to-opencode.jsonc>` from the
+plugin checkout (or `sh scripts/uninstall-hooks.sh <absolute-config-path>`).
+Use `--plugin <directory>` if the registered build lives in another checkout.
+The command removes matching entries; your Markdown files stay in place.
 
 ## Configuration
 
@@ -69,6 +72,9 @@ pnpm cli doctor
 # Show project context
 pnpm cli show my-project
 
+# Preview A/M/D changes against a local snapshot (omit --against for an empty baseline)
+pnpm cli sync --dry-run --against /path/to/snapshot
+
 # View global taste
 pnpm cli taste
 
@@ -78,6 +84,10 @@ pnpm cli detect
 # Show config
 pnpm cli config
 ```
+
+The sync preview lists paths for built-in durable Markdown memory only. It
+doesn't show file contents, include session JSON or temporary session context,
+write to either directory, or connect to a remote.
 
 ## Privacy
 

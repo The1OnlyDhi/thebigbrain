@@ -7,6 +7,7 @@ import { detectProject } from "../project-detection/index.js";
 import { getConfig, resolveStoragePath } from "../config/index.js";
 import { access, constants } from "fs/promises";
 import { existsSync } from "fs";
+import { fileURLToPath } from "node:url";
 import inquirer from "inquirer";
 
 const program = new Command();
@@ -419,6 +420,22 @@ program
       console.log(changes.length ? changes.join("\n") : "No changes.");
     } catch (error) {
       console.error(`Sync preview failed: ${(error as Error).message}`);
+      process.exitCode = 1;
+    }
+  });
+
+program
+  .command("uninstall-hooks <config>")
+  .description("Remove this checkout's plugin entry from an OpenCode config")
+  .option("--plugin <directory>", "Override the installed plugin directory")
+  .action(async (configPath: string, options) => {
+    const { uninstallHooks } = await import("./uninstall-hooks.js");
+    try {
+      const pluginPath = options.plugin ?? fileURLToPath(new URL("../../dist/hooks", import.meta.url));
+      const removed = await uninstallHooks(configPath, pluginPath);
+      console.log(removed ? `Removed ${removed} plugin registration(s).` : "No matching plugin registration.");
+    } catch (error) {
+      console.error(`Uninstall failed: ${(error as Error).message}`);
       process.exitCode = 1;
     }
   });

@@ -5,7 +5,7 @@ import { strict as assert } from "node:assert";
 import { loadConfig, resetConfig, getConfig, resolveStoragePath } from "../../src/config/index.js";
 import { join } from "path";
 import { tmpdir } from "os";
-import { writeFileSync, mkdirSync, rmSync } from "fs";
+import { writeFileSync, mkdtempSync, rmSync } from "fs";
 
 describe("config", () => {
   let testDir: string;
@@ -13,8 +13,7 @@ describe("config", () => {
 
   beforeEach(() => {
     resetConfig();
-    testDir = join(tmpdir(), `thebigbrain-test-${Date.now()}`);
-    mkdirSync(testDir, { recursive: true });
+    testDir = mkdtempSync(join(tmpdir(), "thebigbrain-config-test-"));
     process.env = { ...originalEnv };
   });
 

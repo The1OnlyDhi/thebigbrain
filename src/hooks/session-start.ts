@@ -84,6 +84,11 @@ function buildSystemPromptAddition(
       projectSections.push(`## PROJECT CONTEXT (${projectContext.name})\n${projectContext.context}`);
     }
 
+    const facts = (projectContext.facts ?? []).slice(0, 20);
+    if (facts.length > 0) {
+      projectSections.push(`## USER FACTS & PREFERENCES\n${facts.map(fact => `- ${fact.topic}: ${fact.value}`).join("\n")}`);
+    }
+
     if (injectionConfig.includeGotchas && projectContext.gotchas.length > 0) {
       const gotchas = projectContext.gotchas
         .slice(0, 10)
@@ -98,6 +103,14 @@ function buildSystemPromptAddition(
         .map(d => `- **${d.title}**: ${d.decision} — ${d.rationale}`)
         .join("\n");
       projectSections.push(`## RECENT DECISIONS\n${decisions}`);
+    }
+
+    const workflow = [
+      ...projectContext.conventions.slice(0, 5),
+      ...(projectContext.patterns ?? []).slice(0, 5),
+    ];
+    if (workflow.length > 0) {
+      projectSections.push(`## PROJECT WORKFLOW\n${workflow.map(item => `- ${item.description}`).join("\n")}`);
     }
 
     if (projectSections.length > 0) {

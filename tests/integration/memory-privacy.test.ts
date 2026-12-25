@@ -24,6 +24,7 @@ it("redacts session files, Gemini payloads and replies, and recalled Markdown", 
   const { handleSessionEnd } = await import("../../src/hooks/session-end.js");
   const { handleSessionStart } = await import("../../src/hooks/session-start.js");
   const { runExtraction } = await import("../../src/extractor/index.js");
+  const { extractLLM } = await import("../../src/extractor/llm-based.js");
   const { detectProject } = await import("../../src/project-detection/index.js");
   const { storage } = await import("../../src/storage/index.js");
   const apiKey = `AIza${"x".repeat(35)}`;
@@ -51,6 +52,11 @@ it("redacts session files, Gemini payloads and replies, and recalled Markdown", 
   assert.match(session, /REDACTED_EMAIL/);
   assert.equal(JSON.parse(session).workingDirectory, ".");
 
+  const sessionLog = storage.readSessionLog(meta.projectSlug);
+  assert.match(sessionLog, /<!-- session:privacy-test -->/);
+  assert.match(sessionLog, /\[REDACTED_EMAIL\]/);
+  assert.doesNotMatch(sessionLog, /AIza|FAKE-PRIVATE-KEY-BODY|example@/);
+
   storage.appendProjectNote(meta.projectSlug, `Maintainer: ${email}`);
   const notesOnly = await handleSessionStart(root);
   assert.equal(notesOnly.projectContext, null);
@@ -64,14 +70,60 @@ it("redacts session files, Gemini payloads and replies, and recalled Markdown", 
   assert.ok(!systemPromptAddition.includes(email));
 
   const fetchMock = t.mock.method(globalThis, "fetch", async (_url, options) => {
+    const request = JSON.parse(String(options?.body));
+    assert.equal(request.generationConfig.responseMimeType, "application/json");
+    assert.ok(request.generationConfig.responseSchema.required.includes("decisions"));
     assert.doesNotMatch(String(options?.body), /AIza|FAKE-PRIVATE-KEY-BODY|example@/);
     assert.match(String(options?.body), /REDACTED_PRIVATE_KEY/);
+    assert.match(String(options?.body), /Keep drafts for seven days/);
+    assert.doesNotMatch(String(options?.body), /transcript@example\.test/);
+    assert.match(String(options?.body), /Owner: \[REDACTED_EMAIL\]/);
     return Response.json({
-      candidates: [{ content: { role: "model", parts: [{ text: JSON.stringify({ summary: `Contact ${email}` }) }] } }],
+      candidates: [{ content: { role: "model", parts: [{ text: JSON.stringify({
+        summary: `Contact ${email}`,
+        patterns: [{
+          name: "draft-retention",
+          description: "Drafts are kept for seven days.",
+          occurrences: 1,
+          files: [],
+          confidence: 0.9,
+        }],
+      }) }] } }],
     });
   });
-  await runExtraction(meta);
+  await runExtraction(meta, "User: Keep drafts for seven days. Owner: transcript@example.test");
   assert.equal(fetchMock.mock.callCount(), 1);
-  assert.equal((await storage.readExtractedKnowledge(meta.id))?.summary, "Contact [REDACTED_EMAIL]");
+  const extracted = await storage.readExtractedKnowledge(meta.id);
+  assert.equal(extracted?.summary, "Contact [REDACTED_EMAIL]");
+  assert.equal(extracted?.patterns[0]?.name, "draft-retention");
   assert.equal((await storage.readProjectContext(meta.projectSlug))?.sessionIndex[0]?.summary, "Contact [REDACTED_EMAIL]");
+  assert.equal(storage.readSessionLog(meta.projectSlug).match(/<!-- session:privacy-test -->/g)?.length, 1);
+
+  const fresh = { ...meta, id: "fresh-session", projectSlug: "fresh-project", durationMs: 12345 };
+  await storage.writeSession(fresh);
+  fetchMock.mock.mockImplementation(async () => Response.json({
+    candidates: [{ content: { role: "model", parts: [{ text: JSON.stringify({
+      summary: "Configured draft retention.",
+      decisions: [{
+        title: "Draft retention", context: "", decision: "Keep drafts for seven days",
+        rationale: "", alternatives: [], confidence: 1,
+      }],
+    }) }] } }],
+  }));
+  await Promise.all([runExtraction(fresh.id), runExtraction(fresh.id)]);
+  const freshContext = await storage.readProjectContext(fresh.projectSlug);
+  assert.equal(freshContext?.decisions.length, 1);
+  assert.equal(freshContext?.decisions[0]?.decision, "Keep drafts for seven days");
+  assert.deepEqual(freshContext?.sessionIndex.map(({ id, durationMs }) => ({ id, durationMs })), [
+    { id: fresh.id, durationMs: 12345 },
+  ]);
+  const freshLog = storage.readSessionLog(fresh.projectSlug);
+  assert.equal(freshLog.match(/<!-- session:fresh-session -->/g)?.length, 1);
+  assert.match(freshLog, /Configured draft retention\./);
+  assert.match(freshLog, /Keep drafts for seven days/);
+
+  fetchMock.mock.mockImplementation(async () => Response.json({
+    candidates: [{ content: { role: "model", parts: [{ text: '{"summary":"Okay","decisions":[{"title":"Incomplete"}]}' }] } }],
+  }));
+  assert.deepEqual(await extractLLM(meta), {});
 });

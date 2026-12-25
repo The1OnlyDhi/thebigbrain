@@ -125,8 +125,15 @@ export interface ExtractedKnowledge {
   decisions: Decision[];
   patterns: Pattern[];
   gotchas: Gotcha[];
+  facts?: ProjectFact[];
   tools: ToolUsage[];
   summary: string;
+}
+
+/** A durable user or project fact stated in chat */
+export interface ProjectFact {
+  topic: string;
+  value: string;
 }
 
 export interface Convention {
@@ -177,6 +184,8 @@ export interface ProjectContext {
   decisions: Decision[];
   gotchas: Gotcha[];
   conventions: Convention[];
+  patterns?: Pattern[];
+  facts?: ProjectFact[];
   sessionIndex: SessionIndexEntry[];
 }
 

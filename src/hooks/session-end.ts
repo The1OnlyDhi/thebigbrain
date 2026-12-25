@@ -19,6 +19,7 @@ interface SessionData {
 }
 
 export async function handleSessionEnd(sessionData: SessionData): Promise<void> {
+  storage.clearSessionContext(sessionData.id);
   const config = getConfig();
 
   if (!config.hooks.enabled) return;

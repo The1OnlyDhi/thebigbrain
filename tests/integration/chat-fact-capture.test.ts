@@ -28,6 +28,7 @@ it("captures user facts when LLM extraction fails and recalls them in the next c
 
   const projectDir = join(root, "swift-3");
   mkdirSync(projectDir);
+  let activeDirectory = projectDir;
   const sessionID = "ses_fact_capture";
   const messages = [
     {
@@ -50,7 +51,7 @@ it("captures user facts when LLM extraction fails and recalls them in the next c
     directory: projectDir,
     session: {
       context: async () => messages,
-      get: async () => ({ id: sessionID }),
+      get: async () => ({ id: sessionID, location: { directory: activeDirectory } }),
     },
   };
 
@@ -73,4 +74,22 @@ it("captures user facts when LLM extraction fails and recalls them in the next c
   assert.equal(await captureChatSession(ctx, sessionID), false);
   assert.equal(fetchMock.mock.callCount(), 1);
   assert.equal((await storage.readProjectContext("swift-3"))?.facts?.length, 1);
+
+  activeDirectory = join(root, "project-b");
+  mkdirSync(activeDirectory);
+  messages.push({ type: "location-switched", time: { created: 4000 } });
+  assert.equal(await captureChatSession(ctx, sessionID), false);
+  messages.push(
+    { type: "user", text: "my favorite film is Back to the Future", time: { created: 5000 } },
+    { type: "assistant", content: [{ type: "text", text: "That replaces Indiana Jones." }], time: { created: 6000, completed: 7000 } },
+  );
+  assert.equal(await captureChatSession(ctx, sessionID), true);
+  const movedRequest = String(fetchMock.mock.calls[1]?.arguments[1]?.body);
+  assert.match(movedRequest, /Back to the Future/);
+  assert.doesNotMatch(movedRequest, /indiana jones/i);
+  const moved = await handleSessionStart(activeDirectory);
+  assert.match(moved.systemPromptAddition, /Back to the Future/);
+  assert.doesNotMatch(moved.systemPromptAddition, /indiana jones/i);
+  assert.doesNotMatch(storage.readSessionLog("project-b"), /indiana jones/i);
+  assert.doesNotMatch(storage.readSessionLog("swift-3"), /Back to the Future/);
 });

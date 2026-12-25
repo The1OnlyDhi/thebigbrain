@@ -12,11 +12,12 @@ export interface ChatSessionMessage {
   type?: string;
   text?: string;
   content?: ChatMessagePart[];
+  location?: { directory: string };
   time?: { created?: number; completed?: number };
 }
 
 export interface ChatCaptureContext {
-  directory: string;
+  directory?: string;
   session: {
     context(input: { sessionID: string }): Promise<unknown>;
     get?(input: { sessionID: string }): Promise<unknown>;
@@ -86,36 +87,51 @@ export async function captureChatSession(
   const config = getConfig();
   if (!config.hooks.enabled) return false;
 
-  if (ctx.session.get) {
-    try {
-      const info = await ctx.session.get({ sessionID }) as { parentID?: string } | undefined;
-      if (info?.parentID) return false;
-    } catch {
-      // Session lookup is best-effort; continue with capture.
-    }
-  }
+  const info = await ctx.session.get?.({ sessionID }) as {
+    parentID?: string;
+    location?: { directory: string };
+  } | undefined;
+  const directory = info?.location?.directory ?? ctx.directory;
+  if (info?.parentID || !directory) return false;
 
   const raw = await ctx.session.context({ sessionID });
-  const messages = Array.isArray(raw) ? raw as ChatSessionMessage[] : [];
+  const history = Array.isArray(raw) ? raw as ChatSessionMessage[] : [];
+  // A moved session keeps its chat history; only the current location's
+  // segment belongs in this project's memory.
+  let segmentStart = history.length;
+  while (segmentStart > 0 && history[segmentStart - 1]?.type !== "location-switched") {
+    segmentStart--;
+  }
+  const moveDirectory = history[segmentStart - 1]?.location?.directory;
+  if (moveDirectory && moveDirectory !== directory) return false;
+  const messages = history.slice(segmentStart);
   const transcript = formatTranscript(messages);
   if (!transcript.includes("User: ") || !transcript.includes("Assistant: ")) return false;
 
-  const signature = createHash("sha256").update(transcript).digest("hex");
+  const { detectProject } = await import("../project-detection/index.js");
+  const project = detectProject(directory);
+  if (!project.slug) return false;
+
+  const { storage } = await import("../storage/index.js");
+  if (segmentStart === 0) {
+    const previous = await storage.readSession(sessionID);
+    if (previous && previous.projectSlug !== project.slug) return false;
+  }
+  const signature = createHash("sha256").update(project.slug).update("\0").update(transcript).digest("hex");
   if (capturedSignatures.get(sessionID) === signature) return false;
   capturedSignatures.set(sessionID, signature);
 
   try {
-    const { detectProject } = await import("../project-detection/index.js");
-    const project = detectProject(ctx.directory);
-    if (!project.slug) return false;
-
     const meta = buildChatSessionMeta(sessionID, project.slug, messages);
-    const { storage } = await import("../storage/index.js");
     await storage.writeSession(meta);
 
     if (config.extraction.enabled) {
       const { runExtraction } = await import("../extractor/index.js");
-      const knowledge = await runExtraction(meta, transcript);
+      // Assistant replies can echo a previous project's chat or temporary task context.
+      const evidence = segmentStart > 0 || storage.readSessionContext(sessionID)
+        ? formatTranscript(messages.filter(message => message.type === "user"))
+        : transcript;
+      const knowledge = await runExtraction(meta, evidence);
       if (!knowledge) await storage.appendSessionLog(meta);
     } else {
       await storage.appendSessionLog(meta);

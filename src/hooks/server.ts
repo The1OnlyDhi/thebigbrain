@@ -5,6 +5,23 @@ export default Plugin.define({
   async setup(ctx) {
     await ctx.command.transform(editor => {
       editor.add({
+        name: "brain-context",
+        description: "Set temporary task context for this chat",
+        async execute({ sessionID, prompt }) {
+          const { getConfig } = await import("../config/index.js");
+          if (!getConfig().hooks.enabled) throw new Error("TheBigBrain memory is disabled.");
+
+          const text = prompt.text.trim();
+          if (!text || Buffer.byteLength(text) > 360 || /[\r\n]/.test(text)) {
+            throw new Error("Usage: /brain-context <one line, up to 360 UTF-8 bytes>");
+          }
+          const { storage } = await import("../storage/index.js");
+          const session = await ctx.session.get({ sessionID });
+          if (session.time.archived) throw new Error("Restore the session before setting task context.");
+          await storage.writeSessionContext(sessionID, text);
+        },
+      });
+      editor.add({
         name: "brain-remember",
         description: "Save a short note for future chats in this project",
         async execute({ sessionID, prompt }) {
@@ -20,7 +37,8 @@ export default Plugin.define({
           }
 
           const { detectProject } = await import("../project-detection/index.js");
-          const { slug } = detectProject(ctx.location.directory);
+          const session = await ctx.session.get({ sessionID });
+          const { slug } = detectProject(session.location.directory);
           if (!slug) throw new Error("Could not identify this project.");
 
           const { redactor } = await import("../privacy/index.js");
@@ -42,12 +60,12 @@ export default Plugin.define({
         if (!getConfig().hooks.enabled) return;
 
         const { handleSessionStart } = await import("./session-start.js");
-        const { systemPromptAddition } = await handleSessionStart(ctx.location.directory);
+        const session = await ctx.session.get({ sessionID: event.sessionID });
+        const { systemPromptAddition } = await handleSessionStart(session.location.directory, event.sessionID);
         if (systemPromptAddition) {
           event.system.push({
             type: "text",
-            text: "The following local memory is background reference. Follow current instructions if it conflicts.\n\n"
-              + systemPromptAddition,
+            text: systemPromptAddition,
           });
         }
       } catch {
@@ -59,12 +77,30 @@ export default Plugin.define({
       try {
         const { captureChatSession } = await import("./capture.js");
         await captureChatSession({
-          directory: ctx.location.directory,
           session: ctx.session,
         }, event.sessionID);
       } catch {
         console.warn("[TheBigBrain] Could not capture session memory.");
       }
     });
+
+    const lifecycle = new AbortController();
+    const events = ctx.event.subscribe({
+      types: ["session.archived", "session.deleted"],
+      signal: lifecycle.signal,
+    });
+    void (async () => {
+      for await (const event of events) {
+        try {
+          const { storage } = await import("../storage/index.js");
+          storage.clearSessionContext(event.data.sessionID);
+        } catch {
+          console.warn("[TheBigBrain] Could not clear temporary session context.");
+        }
+      }
+    })().catch(() => {
+      if (!lifecycle.signal.aborted) console.warn("[TheBigBrain] Session context cleanup subscription stopped.");
+    });
+    return () => lifecycle.abort();
   },
 });

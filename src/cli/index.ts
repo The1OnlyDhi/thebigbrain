@@ -3,13 +3,8 @@
 import { Command } from "commander";
 import chalk from "chalk";
 import { validateConfig } from "../config/validate.js";
-import { storage } from "../storage/index.js";
 import { detectProject } from "../project-detection/index.js";
 import { getConfig, resolveStoragePath } from "../config/index.js";
-import { handleSessionStart } from "../hooks/session-start.js";
-import { BrainStorage } from "../storage/index.js";
-import { StorageError } from "../storage/index.js";
-import { startSession, endSession, recordCommand, recordFileEdit, recordError } from "../hooks/session-collector.js";
 import { access, constants } from "fs/promises";
 import { existsSync } from "fs";
 import inquirer from "inquirer";
@@ -193,7 +188,7 @@ program
     }
 
     // Create storage directories
-    const brainStorage = new BrainStorage();
+    const { storage: brainStorage } = await import("../storage/index.js");
 
     // Interactive taste configuration
     let tasteContent: string;
@@ -224,7 +219,7 @@ program
   .command("doctor")
   .description("Check TheBigBrain health and configuration")
   .action(async () => {
-    await validateConfig();
+    if (!await validateConfig(undefined, { checkHooks: true })) process.exitCode = 1;
   });
 
 program
@@ -233,6 +228,7 @@ program
   .action(async (projectSlug: string) => {
     console.log(chalk.blue(`📋 Project: ${projectSlug}\n`));
 
+    const { storage } = await import("../storage/index.js");
     const context = await storage.readProjectContext(projectSlug);
     if (!context) {
       console.log(chalk.red("Project not found"));
@@ -275,6 +271,7 @@ program
   .command("taste")
   .description("View or edit global taste preferences")
   .action(async () => {
+    const { storage } = await import("../storage/index.js");
     const taste = await storage.readTaste();
     console.log(taste);
   });
@@ -284,6 +281,7 @@ program
   .description("Test session start context injection (for debugging)")
   .option("-c, --cwd <path>", "Working directory", process.cwd())
   .action(async (options) => {
+    const { handleSessionStart } = await import("../hooks/session-start.js");
     const result = await handleSessionStart(options.cwd);
     console.log(chalk.bold("Global Taste:"));
     console.log(result.globalTaste.slice(0, 500) + "...");
@@ -300,6 +298,10 @@ program
   .action(async (options) => {
     console.log(chalk.blue("🧪 Testing full session lifecycle...\n"));
     const cwd = options.cwd || process.cwd();
+    const { storage } = await import("../storage/index.js");
+    const { handleSessionStart } = await import("../hooks/session-start.js");
+    const { startSession, endSession, recordCommand, recordFileEdit, recordError } =
+      await import("../hooks/session-collector.js");
     
     // Step 1: Start session
     console.log(chalk.cyan("Step 1: Starting session..."));
@@ -393,4 +395,4 @@ program
     console.log(JSON.stringify(config, null, 2));
   });
 
-program.parse();
+await program.parseAsync();

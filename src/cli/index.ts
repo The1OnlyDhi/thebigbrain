@@ -226,17 +226,41 @@ program
   .command("show <project>")
   .description("Show project context, taste, and recent sessions")
   .action(async (projectSlug: string) => {
+    if (!/^[\w-]+$/.test(projectSlug)) {
+      console.error("Invalid project slug.");
+      process.exitCode = 1;
+      return;
+    }
     console.log(chalk.blue(`📋 Project: ${projectSlug}\n`));
 
     const { storage } = await import("../storage/index.js");
-    const context = await storage.readProjectContext(projectSlug);
-    if (!context) {
-      console.log(chalk.red("Project not found"));
+    const { redactor } = await import("../privacy/index.js");
+    const saved = await storage.readProjectContext(projectSlug);
+    const notes = redactor.redact(storage.readProjectNotes(projectSlug)).trim();
+    if (!saved && !notes) {
+      console.error(chalk.red("Project not found"));
+      process.exitCode = 1;
       return;
     }
 
+    console.log(chalk.bold("Global Taste:"));
+    console.log(redactor.redact(await storage.readTaste()).trim());
+    if (notes) {
+      console.log(chalk.bold("\nRemembered Notes:"));
+      console.log(notes);
+    }
+    if (!saved) return;
+    const context = redactor.redactObject(saved);
+
     console.log(chalk.bold("Context:"));
     console.log(context.context || "(empty)");
+
+    if (context.facts?.length) {
+      console.log(chalk.bold("\nFacts & Preferences:"));
+      for (const fact of context.facts.slice(0, 20)) {
+        console.log(`  - ${fact.topic}: ${fact.value}`);
+      }
+    }
 
     if (context.decisions.length > 0) {
       console.log(chalk.bold("\nDecisions:"));
@@ -256,6 +280,13 @@ program
       console.log(chalk.bold("\nConventions:"));
       for (const c of context.conventions.slice(0, 10)) {
         console.log(`  - [${c.category}] ${c.description}`);
+      }
+    }
+
+    if (context.patterns?.length) {
+      console.log(chalk.bold("\nPatterns:"));
+      for (const pattern of context.patterns.slice(0, 10)) {
+        console.log(`  - ${pattern.description}`);
       }
     }
 

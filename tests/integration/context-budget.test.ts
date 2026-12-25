@@ -45,8 +45,22 @@ it("budgets the complete memory block and keeps useful project entries ahead of 
 
   configure(1000);
   resetConfig();
-  const { systemPromptAddition: compact } = await handleSessionStart(root);
+  const sessionID = "ses_context_budget";
+  await storage.writeSessionContext(sessionID, "Task codename: Paper Crane. Owner: owner@example.test");
+  assert.match(storage.readSessionContext(sessionID), /\[REDACTED_EMAIL\]/);
+  const { systemPromptAddition: compact } = await handleSessionStart(root, sessionID);
   assert.ok(Buffer.byteLength(compact) <= 1000);
+  assert.match(compact, /## SESSION CONTEXT\nTask codename: Paper Crane/);
+  assert.doesNotMatch(compact, /owner@example\.test/);
   assert.match(compact, /Validation library: Zod/);
   assert.match(compact, /SQLite lock/);
+  assert.doesNotMatch((await handleSessionStart(root, "ses_other")).systemPromptAddition, /Paper Crane/);
+
+  const { handleSessionEnd } = await import("../../src/hooks/session-end.js");
+  await handleSessionEnd({
+    id: sessionID, projectSlug: slug, startedAt: new Date().toISOString(),
+    commands: [], filesEdited: [], errors: [], workingDirectory: root,
+  });
+  assert.equal(storage.readSessionContext(sessionID), "");
+  assert.doesNotMatch((await handleSessionStart(root, sessionID)).systemPromptAddition, /Paper Crane/);
 });

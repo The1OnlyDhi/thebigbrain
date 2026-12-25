@@ -379,6 +379,34 @@ updatedAt: ${new Date().toISOString()}
     return `${FRONTMATTER_DELIMITER}\n${stringify(frontmatter)}${FRONTMATTER_DELIMITER}\n\n${context.context}\n`;
   }
 
+  private sessionContextPath(sessionID: string): string {
+    if (!isSafeStorageName(sessionID)) throw new Error("Invalid session ID.");
+    return join(this.sessionsPath, sessionID, "SESSION_CONTEXT.md");
+  }
+
+  readSessionContext(sessionID: string): string {
+    const path = this.sessionContextPath(sessionID);
+    try {
+      return readFileSync(path, "utf8");
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      return "";
+    }
+  }
+
+  async writeSessionContext(sessionID: string, text: string): Promise<void> {
+    await writeFileAtomic(this.sessionContextPath(sessionID), redactor.redact(text));
+  }
+
+  clearSessionContext(sessionID: string): void {
+    const path = this.sessionContextPath(sessionID);
+    try {
+      unlinkSync(path);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    }
+  }
+
   /** Session logs */
   async writeSession(meta: SessionMeta): Promise<void> {
     const path = join(this.sessionsPath, `${meta.id}.json`);
@@ -392,9 +420,9 @@ updatedAt: ${new Date().toISOString()}
   }
 
   async listSessions(projectSlug?: string, limit = 50): Promise<SessionMeta[]> {
-    const files = readdirSync(this.sessionsPath)
-      .filter(f => f.endsWith(".json") && !f.endsWith(".extracted.json"))
-      .map(f => join(this.sessionsPath, f))
+    const files = readdirSync(this.sessionsPath, { withFileTypes: true })
+      .filter(entry => entry.isFile() && entry.name.endsWith(".json") && !entry.name.endsWith(".extracted.json"))
+      .map(entry => join(this.sessionsPath, entry.name))
       .map(f => ({ file: f, mtime: statSync(f).mtimeMs }))
       .sort((a, b) => b.mtime - a.mtime)
       .slice(0, limit);

@@ -127,8 +127,8 @@ export async function captureChatSession(
 
     if (config.extraction.enabled) {
       const { runExtraction } = await import("../extractor/index.js");
-      // The assistant can still quote its old conversation after a move.
-      const evidence = segmentStart > 0
+      // Assistant replies can echo a previous project's chat or temporary task context.
+      const evidence = segmentStart > 0 || storage.readSessionContext(sessionID)
         ? formatTranscript(messages.filter(message => message.type === "user"))
         : transcript;
       const knowledge = await runExtraction(meta, evidence);

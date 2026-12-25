@@ -17,7 +17,7 @@ export interface InjectedContext {
   systemPromptAddition: string;
 }
 
-export async function handleSessionStart(cwd?: string): Promise<InjectedContext> {
+export async function handleSessionStart(cwd?: string, sessionID?: string): Promise<InjectedContext> {
   const config = getConfig();
   const workingDir = cwd || process.cwd();
 
@@ -45,6 +45,7 @@ export async function handleSessionStart(cwd?: string): Promise<InjectedContext>
     globalTaste,
     projectContext,
     projectNotes,
+    sessionID ? redactor.redact(storage.readSessionContext(sessionID)) : "",
     config.contextInjection
   );
 
@@ -59,6 +60,7 @@ function buildSystemPromptAddition(
   globalTaste: string,
   projectContext: ProjectContext | null,
   projectNotes: string,
+  sessionContext: string,
   injectionConfig: ReturnType<typeof getConfig>["contextInjection"]
 ): string {
   // Reserve one unit per UTF-8 byte as a conservative, model-independent
@@ -87,6 +89,7 @@ function buildSystemPromptAddition(
     remaining -= Buffer.byteLength(section) + 2;
   }
 
+  addSection("SESSION CONTEXT", sessionContext.split(/\r?\n/), Math.floor(maxTokens * 0.4));
   addSection("REMEMBERED PROJECT NOTES", projectNotes.split(/\r?\n/), Math.min(1200, Math.floor(maxTokens * 0.3)), true);
   addSection("GLOBAL TASTE & PREFERENCES", globalTaste.split(/\r?\n/), Math.floor(maxTokens * 0.3));
 

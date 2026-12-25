@@ -5,6 +5,23 @@ export default Plugin.define({
   async setup(ctx) {
     await ctx.command.transform(editor => {
       editor.add({
+        name: "brain-context",
+        description: "Set temporary task context for this chat",
+        async execute({ sessionID, prompt }) {
+          const { getConfig } = await import("../config/index.js");
+          if (!getConfig().hooks.enabled) throw new Error("TheBigBrain memory is disabled.");
+
+          const text = prompt.text.trim();
+          if (!text || Buffer.byteLength(text) > 360 || /[\r\n]/.test(text)) {
+            throw new Error("Usage: /brain-context <one line, up to 360 UTF-8 bytes>");
+          }
+          const { storage } = await import("../storage/index.js");
+          const session = await ctx.session.get({ sessionID });
+          if (session.time.archived) throw new Error("Restore the session before setting task context.");
+          await storage.writeSessionContext(sessionID, text);
+        },
+      });
+      editor.add({
         name: "brain-remember",
         description: "Save a short note for future chats in this project",
         async execute({ sessionID, prompt }) {
@@ -44,7 +61,7 @@ export default Plugin.define({
 
         const { handleSessionStart } = await import("./session-start.js");
         const session = await ctx.session.get({ sessionID: event.sessionID });
-        const { systemPromptAddition } = await handleSessionStart(session.location.directory);
+        const { systemPromptAddition } = await handleSessionStart(session.location.directory, event.sessionID);
         if (systemPromptAddition) {
           event.system.push({
             type: "text",
@@ -66,5 +83,24 @@ export default Plugin.define({
         console.warn("[TheBigBrain] Could not capture session memory.");
       }
     });
+
+    const lifecycle = new AbortController();
+    const events = ctx.event.subscribe({
+      types: ["session.archived", "session.deleted"],
+      signal: lifecycle.signal,
+    });
+    void (async () => {
+      for await (const event of events) {
+        try {
+          const { storage } = await import("../storage/index.js");
+          storage.clearSessionContext(event.data.sessionID);
+        } catch {
+          console.warn("[TheBigBrain] Could not clear temporary session context.");
+        }
+      }
+    })().catch(() => {
+      if (!lifecycle.signal.aborted) console.warn("[TheBigBrain] Session context cleanup subscription stopped.");
+    });
+    return () => lifecycle.abort();
   },
 });

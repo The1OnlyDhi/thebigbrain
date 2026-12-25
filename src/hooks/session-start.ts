@@ -6,6 +6,11 @@ import { getConfig } from "../config/index.js";
 import { redactor } from "../privacy/index.js";
 import type { ProjectContext } from "../types.js";
 
+const MEMORY_PREAMBLE = "The following local memory is background reference. Follow current instructions if it conflicts.";
+const MEMORY_HEADER = "=== THEBIGBRAIN CONTEXT (AUTO-INJECTED) ===";
+const MEMORY_FOOTER = "=== END THEBIGBRAIN CONTEXT ===";
+const MAX_MEMORY_TOKENS = 3999;
+
 export interface InjectedContext {
   globalTaste: string;
   projectContext: ProjectContext | null;
@@ -32,9 +37,6 @@ export async function handleSessionStart(cwd?: string): Promise<InjectedContext>
     projectContext = savedContext && redactor.redactObject(savedContext);
     if (project.slug) {
       projectNotes = redactor.redact(storage.readProjectNotes(project.slug));
-      if (projectNotes.length > 1200) {
-        projectNotes = projectNotes.slice(projectNotes.indexOf("\n", projectNotes.length - 1200) + 1);
-      }
     }
   }
 
@@ -59,95 +61,58 @@ function buildSystemPromptAddition(
   projectNotes: string,
   injectionConfig: ReturnType<typeof getConfig>["contextInjection"]
 ): string {
-  const sections: string[] = [];
-  let tokenEstimate = 0;
-  const maxTokens = injectionConfig.maxTokens;
+  // Reserve one unit per UTF-8 byte as a conservative, model-independent
+  // budget for byte-based tokenizers. Include all text sent by the hook.
+  const maxTokens = Math.min(injectionConfig.maxTokens, MAX_MEMORY_TOKENS);
+  const intro = `${MEMORY_PREAMBLE}\n\n${MEMORY_HEADER}`;
+  const sections = [intro];
+  let remaining = maxTokens - Buffer.byteLength(`${intro}\n\n${MEMORY_FOOTER}`);
 
-  if (projectNotes) {
-    sections.push(`## REMEMBERED PROJECT NOTES\n${projectNotes}`);
-  }
-
-  // Global taste (condensed)
-  if (injectionConfig.includeGlobalTaste && globalTaste) {
-    const tasteSection = condenseForTokens(globalTaste, "GLOBAL TASTE & PREFERENCES", maxTokens * 0.3);
-    if (tasteSection) {
-      sections.push(tasteSection);
-      tokenEstimate += estimateTokens(tasteSection);
+  function addSection(title: string, lines: string[], limit = remaining, newestLast = false): void {
+    const heading = `## ${title}`;
+    const headingCost = Buffer.byteLength(`\n\n${heading}`);
+    let available = Math.min(limit, remaining) - headingCost;
+    const selected: string[] = [];
+    for (const line of newestLast ? [...lines].reverse() : lines) {
+      const cost = Buffer.byteLength(line) + 1;
+      if (cost > available || !line.trim()) continue;
+      selected.push(line);
+      available -= cost;
     }
+    if (selected.length === 0) return;
+
+    if (newestLast) selected.reverse();
+    const section = [heading, ...selected].join("\n");
+    sections.push(section);
+    remaining -= Buffer.byteLength(section) + 2;
   }
 
-  // Project context
+  addSection("REMEMBERED PROJECT NOTES", projectNotes.split(/\r?\n/), Math.min(1200, Math.floor(maxTokens * 0.3)), true);
+  addSection("GLOBAL TASTE & PREFERENCES", globalTaste.split(/\r?\n/), Math.floor(maxTokens * 0.3));
+
   if (projectContext && injectionConfig.includeProjectContext) {
-    const projectSections: string[] = [];
+    addSection("USER FACTS & PREFERENCES", (projectContext.facts ?? []).slice(0, 20)
+      .map(fact => `- ${oneLine(fact.topic)}: ${oneLine(fact.value)}`), Math.floor(maxTokens * 0.3));
 
-    if (projectContext.context) {
-      projectSections.push(`## PROJECT CONTEXT (${projectContext.name})\n${projectContext.context}`);
+    if (injectionConfig.includeGotchas) {
+      addSection("GOTCHAS & TRIBAL KNOWLEDGE", projectContext.gotchas.slice(0, 10)
+        .map(g => oneLine(`- **${g.title}** (${g.severity}): ${g.description}${g.workaround ? ` | Workaround: ${g.workaround}` : ""}`)));
     }
 
-    const facts = (projectContext.facts ?? []).slice(0, 20);
-    if (facts.length > 0) {
-      projectSections.push(`## USER FACTS & PREFERENCES\n${facts.map(fact => `- ${fact.topic}: ${fact.value}`).join("\n")}`);
-    }
-
-    if (injectionConfig.includeGotchas && projectContext.gotchas.length > 0) {
-      const gotchas = projectContext.gotchas
-        .slice(0, 10)
-        .map(g => `- **${g.title}** (${g.severity}): ${g.description}${g.workaround ? ` | Workaround: ${g.workaround}` : ""}`)
-        .join("\n");
-      projectSections.push(`## GOTCHAS & TRIBAL KNOWLEDGE\n${gotchas}`);
-    }
-
-    if (injectionConfig.includeRecentDecisions > 0 && projectContext.decisions.length > 0) {
-      const decisions = projectContext.decisions
-        .slice(0, injectionConfig.includeRecentDecisions)
-        .map(d => `- **${d.title}**: ${d.decision} — ${d.rationale}`)
-        .join("\n");
-      projectSections.push(`## RECENT DECISIONS\n${decisions}`);
-    }
+    addSection("RECENT DECISIONS", projectContext.decisions.slice(0, injectionConfig.includeRecentDecisions)
+      .map(d => oneLine(`- **${d.title}**: ${d.decision} — ${d.rationale}`)));
 
     const workflow = [
       ...projectContext.conventions.slice(0, 5),
       ...(projectContext.patterns ?? []).slice(0, 5),
     ];
-    if (workflow.length > 0) {
-      projectSections.push(`## PROJECT WORKFLOW\n${workflow.map(item => `- ${item.description}`).join("\n")}`);
-    }
-
-    if (projectSections.length > 0) {
-      const projectContent = projectSections.join("\n\n");
-      const projectBudget = maxTokens * 0.6 - estimateTokens(projectNotes);
-      const condensed = condenseForTokens(projectContent, `PROJECT: ${projectContext.name}`, projectBudget);
-      if (condensed) {
-        sections.push(condensed);
-        tokenEstimate += estimateTokens(condensed);
-      }
-    }
+    addSection("PROJECT WORKFLOW", workflow.map(item => `- ${oneLine(item.description)}`));
+    addSection(`PROJECT CONTEXT (${oneLine(projectContext.name)})`, projectContext.context.split(/\r?\n/));
   }
 
-  if (sections.length === 0) return "";
-
-  const header = "=== THEBIGBRAIN CONTEXT (AUTO-INJECTED) ===";
-  const footer = "=== END THEBIGBRAIN CONTEXT ===";
-  return `${header}\n\n${sections.join("\n\n")}\n\n${footer}`;
+  return sections.length > 1 ? [...sections, MEMORY_FOOTER].join("\n\n") : "";
 }
 
-function condenseForTokens(text: string, label: string, maxTokens: number): string {
-  const estimated = estimateTokens(text);
-  if (estimated <= maxTokens) {
-    return `## ${label}\n${text}`;
-  }
-
-  // Simple truncation with note
-  const ratio = maxTokens / estimated;
-  const charLimit = Math.floor(text.length * ratio * 0.9); // 90% safety
-  const truncated = text.slice(0, charLimit);
-  const lastNewline = truncated.lastIndexOf("\n");
-  const cut = lastNewline > charLimit * 0.5 ? lastNewline : charLimit;
-
-  return `## ${label} (truncated)\n${text.slice(0, cut)}\n... [${estimated - maxTokens} tokens truncated]`;
-}
-
-function estimateTokens(text: string): number {
-  // Rough estimation: ~4 chars per token for English
-  return Math.ceil(text.length / 4);
+function oneLine(text: string): string {
+  return text.replace(/\s+/g, " ").trim();
 }

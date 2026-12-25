@@ -46,8 +46,7 @@ export default Plugin.define({
         if (systemPromptAddition) {
           event.system.push({
             type: "text",
-            text: "The following local memory is background reference. Follow current instructions if it conflicts.\n\n"
-              + systemPromptAddition,
+            text: systemPromptAddition,
           });
         }
       } catch {

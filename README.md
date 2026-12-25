@@ -26,7 +26,7 @@ Local Markdown memory for OpenCode V2. The plugin loads your saved preferences a
 
 ```bash
 # Clone and install
-git clone --branch master https://github.com/The1OnlyDhi/thebigbrain.git
+git clone --branch main https://github.com/The1OnlyDhi/thebigbrain.git
 cd thebigbrain
 pnpm install
 pnpm build
@@ -45,7 +45,10 @@ for a single workspace. Keep existing entries.
 }
 ```
 
-To uninstall, remove that entry from the array. Your Markdown files stay in place.
+To uninstall, run `pnpm cli uninstall-hooks <path-to-opencode.jsonc>` from the
+plugin checkout (or `sh scripts/uninstall-hooks.sh <absolute-config-path>`).
+Use `--plugin <directory>` if the registered build lives in another checkout.
+The command removes matching entries; your Markdown files stay in place.
 
 ## Configuration
 
@@ -57,8 +60,12 @@ Optional: Custom config at `~/.thebigbrain/config.json` or `.thebigbrain.json` i
 
 Edit `global/taste.md` to add a preference, then start a new OpenCode chat and
 ask about it. The plugin also reads the current project's `context.md` when
-present. Automatic capture of OpenCode chats and Gemini extraction are still in
-development.
+present. Completed conversations can contribute to project memory. Use
+`/brain-remember <note>` for a durable note or `/brain-context <note>` for
+temporary context in the current chat.
+
+See [specification](docs/SPEC.md), [architecture](docs/ARCHITECTURE.md),
+[privacy](docs/PRIVACY.md), and [validation](docs/VALIDATION.md).
 
 ### Manual commands
 
@@ -69,6 +76,9 @@ pnpm cli doctor
 # Show project context
 pnpm cli show my-project
 
+# Preview A/M/D changes against a local snapshot (omit --against for an empty baseline)
+pnpm cli sync --dry-run --against /path/to/snapshot
+
 # View global taste
 pnpm cli taste
 
@@ -78,6 +88,10 @@ pnpm cli detect
 # Show config
 pnpm cli config
 ```
+
+The sync preview lists paths for built-in durable Markdown memory only. It
+doesn't show file contents, include session JSON or temporary session context,
+write to either directory, or connect to a remote.
 
 ## Privacy
 
@@ -114,6 +128,9 @@ pnpm build
 
 # Run tests
 pnpm test
+
+# Preview the changelog from Conventional Commits; pass a Git range for later releases
+pnpm changelog
 
 # Lint
 pnpm lint

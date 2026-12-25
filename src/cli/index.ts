@@ -3,15 +3,11 @@
 import { Command } from "commander";
 import chalk from "chalk";
 import { validateConfig } from "../config/validate.js";
-import { storage } from "../storage/index.js";
 import { detectProject } from "../project-detection/index.js";
 import { getConfig, resolveStoragePath } from "../config/index.js";
-import { handleSessionStart } from "../hooks/session-start.js";
-import { BrainStorage } from "../storage/index.js";
-import { StorageError } from "../storage/index.js";
-import { startSession, endSession, recordCommand, recordFileEdit, recordError } from "../hooks/session-collector.js";
 import { access, constants } from "fs/promises";
 import { existsSync } from "fs";
+import { fileURLToPath } from "node:url";
 import inquirer from "inquirer";
 
 const program = new Command();
@@ -193,7 +189,7 @@ program
     }
 
     // Create storage directories
-    const brainStorage = new BrainStorage();
+    const { storage: brainStorage } = await import("../storage/index.js");
 
     // Interactive taste configuration
     let tasteContent: string;
@@ -224,23 +220,48 @@ program
   .command("doctor")
   .description("Check TheBigBrain health and configuration")
   .action(async () => {
-    await validateConfig();
+    if (!await validateConfig(undefined, { checkHooks: true })) process.exitCode = 1;
   });
 
 program
   .command("show <project>")
   .description("Show project context, taste, and recent sessions")
   .action(async (projectSlug: string) => {
+    if (!/^[\w-]+$/.test(projectSlug)) {
+      console.error("Invalid project slug.");
+      process.exitCode = 1;
+      return;
+    }
     console.log(chalk.blue(`📋 Project: ${projectSlug}\n`));
 
-    const context = await storage.readProjectContext(projectSlug);
-    if (!context) {
-      console.log(chalk.red("Project not found"));
+    const { storage } = await import("../storage/index.js");
+    const { redactor } = await import("../privacy/index.js");
+    const saved = await storage.readProjectContext(projectSlug);
+    const notes = redactor.redact(storage.readProjectNotes(projectSlug)).trim();
+    if (!saved && !notes) {
+      console.error(chalk.red("Project not found"));
+      process.exitCode = 1;
       return;
     }
 
+    console.log(chalk.bold("Global Taste:"));
+    console.log(redactor.redact(await storage.readTaste()).trim());
+    if (notes) {
+      console.log(chalk.bold("\nRemembered Notes:"));
+      console.log(notes);
+    }
+    if (!saved) return;
+    const context = redactor.redactObject(saved);
+
     console.log(chalk.bold("Context:"));
     console.log(context.context || "(empty)");
+
+    if (context.facts?.length) {
+      console.log(chalk.bold("\nFacts & Preferences:"));
+      for (const fact of context.facts.slice(0, 20)) {
+        console.log(`  - ${fact.topic}: ${fact.value}`);
+      }
+    }
 
     if (context.decisions.length > 0) {
       console.log(chalk.bold("\nDecisions:"));
@@ -263,6 +284,13 @@ program
       }
     }
 
+    if (context.patterns?.length) {
+      console.log(chalk.bold("\nPatterns:"));
+      for (const pattern of context.patterns.slice(0, 10)) {
+        console.log(`  - ${pattern.description}`);
+      }
+    }
+
     if (context.sessionIndex.length > 0) {
       console.log(chalk.bold("\nRecent Sessions:"));
       for (const s of context.sessionIndex.slice(0, 10)) {
@@ -275,6 +303,7 @@ program
   .command("taste")
   .description("View or edit global taste preferences")
   .action(async () => {
+    const { storage } = await import("../storage/index.js");
     const taste = await storage.readTaste();
     console.log(taste);
   });
@@ -284,6 +313,7 @@ program
   .description("Test session start context injection (for debugging)")
   .option("-c, --cwd <path>", "Working directory", process.cwd())
   .action(async (options) => {
+    const { handleSessionStart } = await import("../hooks/session-start.js");
     const result = await handleSessionStart(options.cwd);
     console.log(chalk.bold("Global Taste:"));
     console.log(result.globalTaste.slice(0, 500) + "...");
@@ -300,6 +330,10 @@ program
   .action(async (options) => {
     console.log(chalk.blue("🧪 Testing full session lifecycle...\n"));
     const cwd = options.cwd || process.cwd();
+    const { storage } = await import("../storage/index.js");
+    const { handleSessionStart } = await import("../hooks/session-start.js");
+    const { startSession, endSession, recordCommand, recordFileEdit, recordError } =
+      await import("../hooks/session-collector.js");
     
     // Step 1: Start session
     console.log(chalk.cyan("Step 1: Starting session..."));
@@ -376,12 +410,33 @@ program
 
 program
   .command("sync")
-  .description("Sync brain data (placeholder for future cloud sync)")
-  .option("--dry-run", "Show what would be synced")
-  .action((options) => {
-    console.log(chalk.yellow("Sync not yet implemented"));
-    if (options.dryRun) {
-      console.log("Would sync: ~/.opencode-brain/");
+  .description("Preview changes to durable Markdown memory")
+  .requiredOption("--dry-run", "Preview only; no files are transferred")
+  .option("--against <directory>", "Compare with a local snapshot (default: empty)")
+  .action(async (options) => {
+    const { previewSync } = await import("./sync-preview.js");
+    try {
+      const changes = await previewSync(resolveStoragePath(getConfig().storage.rootPath), options.against);
+      console.log(changes.length ? changes.join("\n") : "No changes.");
+    } catch (error) {
+      console.error(`Sync preview failed: ${(error as Error).message}`);
+      process.exitCode = 1;
+    }
+  });
+
+program
+  .command("uninstall-hooks <config>")
+  .description("Remove this checkout's plugin entry from an OpenCode config")
+  .option("--plugin <directory>", "Override the installed plugin directory")
+  .action(async (configPath: string, options) => {
+    const { uninstallHooks } = await import("./uninstall-hooks.js");
+    try {
+      const pluginPath = options.plugin ?? fileURLToPath(new URL("../../dist/hooks", import.meta.url));
+      const removed = await uninstallHooks(configPath, pluginPath);
+      console.log(removed ? `Removed ${removed} plugin registration(s).` : "No matching plugin registration.");
+    } catch (error) {
+      console.error(`Uninstall failed: ${(error as Error).message}`);
+      process.exitCode = 1;
     }
   });
 
@@ -393,4 +448,4 @@ program
     console.log(JSON.stringify(config, null, 2));
   });
 
-program.parse();
+await program.parseAsync();

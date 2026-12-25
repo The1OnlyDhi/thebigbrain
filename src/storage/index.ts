@@ -1,17 +1,13 @@
 /** Markdown-based storage with frontmatter for TheBigBrain */
 
 import { appendFileSync, readFileSync, writeFileSync, existsSync, mkdirSync, readdirSync, statSync, renameSync, unlinkSync, rmdirSync } from "fs";
-import { join, dirname, resolve } from "path";
-import { homedir } from "os";
+import { join, dirname } from "path";
 import { load, dump } from "js-yaml";
 const parse = load;
 const stringify = dump;
-import { fileURLToPath } from "url";
 import type { ProjectContext, SessionMeta, ExtractedKnowledge, SessionIndexEntry } from "../types.js";
 import { getConfig, resolveStoragePath } from "../config/index.js";
 import { redactor } from "../privacy/index.js";
-
-const __dirname = fileURLToPath(new URL(".", import.meta.url));
 
 const FRONTMATTER_DELIMITER = "---";
 const SESSION_LOG_FILENAME = "sessions.md";
@@ -55,7 +51,7 @@ export async function writeFileAtomic(
     } catch (error) {
       lastError = error instanceof Error ? error : new Error(String(error));
       // Clean up temp file if exists
-      try { unlinkSync(tempPath); } catch {}
+      try { unlinkSync(tempPath); } catch { /* The failed write may not have created a file. */ }
       
       if (attempt < retries) {
         await new Promise(resolve => setTimeout(resolve, retryDelayMs * (attempt + 1)));

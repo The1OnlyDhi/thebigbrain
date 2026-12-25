@@ -70,12 +70,12 @@ const ConfigSchema = z.object({
 
 let cachedConfig: Config | null = null;
 
-export function loadConfig(configPath?: string): Config {
+export function loadConfig(configPath?: string, { diagnostic = false } = {}): Config {
   // Only use cache if no explicit config path provided
-  if (!configPath && cachedConfig) return cachedConfig;
+  if (!diagnostic && !configPath && cachedConfig) return cachedConfig;
 
   // Run migrations on user configs
-  checkAndMigrateUserConfigs();
+  if (!diagnostic) checkAndMigrateUserConfigs();
 
   // 1. Load default config
   const defaultPath = join(__dirname, "..", "..", "config", "default-config.json");
@@ -90,15 +90,23 @@ export function loadConfig(configPath?: string): Config {
     join(process.cwd(), ".thebigbrain.json"),
   ].filter(Boolean) as string[];
 
+  const explicitPath = configPath ?? process.env.THEBIGBRAIN_CONFIG;
+  if (diagnostic && explicitPath && !existsSync(explicitPath)) {
+    throw new Error(`Configuration file not found: ${explicitPath}`);
+  }
+
   for (const path of userConfigPaths) {
     if (existsSync(path)) {
       try {
         const rawConfig = JSON.parse(readFileSync(path, "utf-8"));
+        if (diagnostic && (!rawConfig || typeof rawConfig !== "object" || Array.isArray(rawConfig))) {
+          throw new Error("Expected a JSON object.");
+        }
         // Migrate if needed
         userConfig = needsMigration(rawConfig) ? migrateConfig(rawConfig) : rawConfig;
         break;
       } catch {
-        // Ignore invalid config files
+        if (diagnostic) throw new Error(`Cannot read a JSON configuration object from ${path}`);
       }
     }
   }
@@ -112,11 +120,15 @@ export function loadConfig(configPath?: string): Config {
   // 5. Validate
   const result = ConfigSchema.safeParse(merged);
   if (!result.success) {
+    if (diagnostic) {
+      const fields = result.error.issues.map(issue => issue.path.join(".")).join(", ");
+      throw new Error(`Invalid configuration fields: ${fields}`);
+    }
     throw new Error(`Invalid configuration: ${result.error.message}`);
   }
 
-  cachedConfig = result.data;
-  return cachedConfig;
+  if (!diagnostic) cachedConfig = result.data;
+  return result.data;
 }
 
 export function getConfig(): Config {

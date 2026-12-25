@@ -3,10 +3,7 @@
 import { readFileSync, writeFileSync, existsSync } from "fs";
 import { join } from "path";
 import { homedir } from "os";
-import { fileURLToPath } from "url";
 import type { Config } from "../types.js";
-
-const __dirname = fileURLToPath(new URL(".", import.meta.url));
 
 const CURRENT_VERSION = 1;
 

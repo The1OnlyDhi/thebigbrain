@@ -33,7 +33,7 @@ it("redacts session files, Gemini payloads and replies, and recalled Markdown", 
   const timestamp = new Date().toISOString();
   const meta = {
     id: "privacy-test",
-    projectSlug: detectProject(root).slug,
+    projectSlug: detectProject(root).id,
     startedAt: timestamp,
     commands: [{ command: `echo ${apiKey}`, timestamp }],
     filesEdited: [{ path: join(root, `notes-${email}.md`), operation: "edit" as const, timestamp }],

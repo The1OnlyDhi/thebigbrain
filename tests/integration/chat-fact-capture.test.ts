@@ -25,9 +25,11 @@ it("captures user facts when LLM extraction fails and recalls them in the next c
   const { captureChatSession } = await import("../../src/hooks/capture.js");
   const { storage } = await import("../../src/storage/index.js");
   const { handleSessionStart } = await import("../../src/hooks/session-start.js");
+  const { detectProject } = await import("../../src/project-detection/index.js");
 
   const projectDir = join(root, "swift-3");
   mkdirSync(projectDir);
+  const projectId = detectProject(projectDir).id;
   let activeDirectory = projectDir;
   const sessionID = "ses_fact_capture";
   const messages = [
@@ -58,13 +60,13 @@ it("captures user facts when LLM extraction fails and recalls them in the next c
   assert.equal(await captureChatSession(ctx, sessionID), true);
   assert.equal(fetchMock.mock.callCount(), 1);
 
-  const context = await storage.readProjectContext("swift-3");
+  const context = await storage.readProjectContext(projectId);
   assert.deepEqual(context?.facts, [
     { topic: "Film favorit", value: "indiana jones and the temple of doom" },
   ]);
   assert.equal(context?.sessionIndex[0]?.id, sessionID);
 
-  const log = storage.readSessionLog("swift-3");
+  const log = storage.readSessionLog(projectId);
   assert.match(log, /Facts & preferences:\n {2}- \*\*Film favorit\*\*: indiana jones and the temple of doom/);
 
   const recalled = await handleSessionStart(projectDir);
@@ -73,10 +75,11 @@ it("captures user facts when LLM extraction fails and recalls them in the next c
   // Replaying the same transcript must not call the LLM again or duplicate the fact.
   assert.equal(await captureChatSession(ctx, sessionID), false);
   assert.equal(fetchMock.mock.callCount(), 1);
-  assert.equal((await storage.readProjectContext("swift-3"))?.facts?.length, 1);
+  assert.equal((await storage.readProjectContext(projectId))?.facts?.length, 1);
 
   activeDirectory = join(root, "project-b");
   mkdirSync(activeDirectory);
+  const movedProjectId = detectProject(activeDirectory).id;
   messages.push({ type: "location-switched", time: { created: 4000 } });
   assert.equal(await captureChatSession(ctx, sessionID), false);
   messages.push(
@@ -90,6 +93,6 @@ it("captures user facts when LLM extraction fails and recalls them in the next c
   const moved = await handleSessionStart(activeDirectory);
   assert.match(moved.systemPromptAddition, /Back to the Future/);
   assert.doesNotMatch(moved.systemPromptAddition, /indiana jones/i);
-  assert.doesNotMatch(storage.readSessionLog("project-b"), /indiana jones/i);
-  assert.doesNotMatch(storage.readSessionLog("swift-3"), /Back to the Future/);
+  assert.doesNotMatch(storage.readSessionLog(movedProjectId), /indiana jones/i);
+  assert.doesNotMatch(storage.readSessionLog(projectId), /Back to the Future/);
 });

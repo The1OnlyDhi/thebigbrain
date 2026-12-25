@@ -24,6 +24,11 @@ export async function handleSessionEnd(sessionData: SessionData): Promise<void> 
 
   if (!config.hooks.enabled) return;
 
+  const { detectProject } = await import("../project-detection/index.js");
+  const project = detectProject(sessionData.workingDirectory);
+  await storage.prepareProject(project);
+  const projectId = project.id;
+
   const endedAt = new Date().toISOString();
   const startedAt = new Date(sessionData.startedAt);
   const durationMs = Date.now() - startedAt.getTime();
@@ -31,7 +36,7 @@ export async function handleSessionEnd(sessionData: SessionData): Promise<void> 
   // Build session meta (always save session log)
   const meta: SessionMeta = {
     id: sessionData.id,
-    projectSlug: sessionData.projectSlug,
+    projectSlug: projectId,
     startedAt: sessionData.startedAt,
     endedAt,
     durationMs,

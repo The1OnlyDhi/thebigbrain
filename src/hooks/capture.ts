@@ -110,19 +110,21 @@ export async function captureChatSession(
 
   const { detectProject } = await import("../project-detection/index.js");
   const project = detectProject(directory);
-  if (!project.slug) return false;
+  if (!project.id) return false;
 
   const { storage } = await import("../storage/index.js");
+  await storage.prepareProject(project);
+  const projectId = project.id;
   if (segmentStart === 0) {
     const previous = await storage.readSession(sessionID);
-    if (previous && previous.projectSlug !== project.slug) return false;
+    if (previous && previous.projectSlug !== projectId) return false;
   }
-  const signature = createHash("sha256").update(project.slug).update("\0").update(transcript).digest("hex");
+  const signature = createHash("sha256").update(projectId).update("\0").update(transcript).digest("hex");
   if (capturedSignatures.get(sessionID) === signature) return false;
   capturedSignatures.set(sessionID, signature);
 
   try {
-    const meta = buildChatSessionMeta(sessionID, project.slug, messages);
+    const meta = buildChatSessionMeta(sessionID, projectId, messages);
     await storage.writeSession(meta);
 
     if (config.extraction.enabled) {

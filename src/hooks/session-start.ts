@@ -33,11 +33,12 @@ export async function handleSessionStart(cwd?: string, sessionID?: string): Prom
   let projectContext: ProjectContext | null = null;
   let projectNotes = "";
   if (config.contextInjection.includeProjectContext) {
-    const savedContext = await storage.readProjectContext(project.slug);
+    // Resolve identity before recall. Ambiguous legacy files stay untouched and
+    // outside this project's id-keyed storage, so they cannot be injected here.
+    await storage.prepareProject(project);
+    const savedContext = await storage.readProjectContext(project.id);
     projectContext = savedContext && redactor.redactObject(savedContext);
-    if (project.slug) {
-      projectNotes = redactor.redact(storage.readProjectNotes(project.slug));
-    }
+    projectNotes = redactor.redact(storage.readProjectNotes(project.id));
   }
 
   // Build system prompt addition

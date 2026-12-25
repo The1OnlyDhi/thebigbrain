@@ -27,7 +27,7 @@ export class SessionCollector {
 
   constructor(workingDirectory?: string) {
     this.workingDirectory = workingDirectory || process.cwd();
-    this.projectSlug = detectProject(this.workingDirectory).slug;
+    this.projectSlug = detectProject(this.workingDirectory).id;
     this.sessionId = randomUUID();
     this.startedAt = new Date().toISOString();
   }

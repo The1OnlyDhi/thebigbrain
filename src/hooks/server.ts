@@ -1,6 +1,10 @@
-import { Plugin } from "@opencode/plugin";
+// Type-only: Plugin.define is an identity helper, and a runtime import would put
+// @opencode/plugin's transitive npm tooling in production dependencies.
+import type * as OpenCodePlugin from "@opencode/plugin";
 
-export default Plugin.define({
+type PluginDefinition = Parameters<(typeof OpenCodePlugin.Plugin)["define"]>[0];
+
+const plugin: PluginDefinition = {
   id: "thebigbrain",
   async setup(ctx) {
     await ctx.command.transform(editor => {
@@ -104,4 +108,6 @@ export default Plugin.define({
     });
     return () => lifecycle.abort();
   },
-});
+};
+
+export default plugin;

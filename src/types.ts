@@ -68,7 +68,14 @@ export interface ContextInjectionConfig {
 
 /** Project detection result */
 export interface ProjectInfo {
+  /** Identity-derived storage directory key, safe for filesystem names */
+  id: string;
+  /** Canonical remote (host + namespace) or canonical local root identity */
+  identity: string;
+  /** Human-readable slug; not unique across hosts or local folders */
   slug: string;
+  /** Slug used by pre-identity storage layouts */
+  legacySlug: string;
   name: string;
   rootPath: string;
   gitRemote?: string;

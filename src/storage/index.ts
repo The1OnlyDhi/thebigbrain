@@ -1,17 +1,45 @@
 /** Markdown-based storage with frontmatter for TheBigBrain */
 
-import { appendFileSync, readFileSync, writeFileSync, existsSync, mkdirSync, readdirSync, statSync, renameSync, unlinkSync, rmdirSync } from "fs";
+import { appendFileSync, readFileSync, writeFileSync, existsSync, mkdirSync, readdirSync, statSync, renameSync, unlinkSync, rmdirSync, copyFileSync, rmSync } from "fs";
 import { join, dirname } from "path";
 import { load, dump } from "js-yaml";
 const parse = load;
 const stringify = dump;
-import type { ProjectContext, SessionMeta, ExtractedKnowledge, SessionIndexEntry } from "../types.js";
+import type { ProjectContext, ProjectInfo, SessionMeta, ExtractedKnowledge, SessionIndexEntry } from "../types.js";
 import { getConfig, resolveStoragePath } from "../config/index.js";
 import { redactor } from "../privacy/index.js";
+import { canonicalRootPath, normalizeGitRemote, projectIdentityHash } from "../project-detection/index.js";
 
 const FRONTMATTER_DELIMITER = "---";
 const SESSION_LOG_FILENAME = "sessions.md";
 const SESSION_LOG_HEADER = "# Session Log\n\nAppend-only record of completed sessions for this project.\n";
+const PROJECT_RECORD_FILENAME = "project.json";
+const DURABLE_PROJECT_FILES = ["context.md", "remembered.md", SESSION_LOG_FILENAME] as const;
+
+export type ProjectPreparation =
+  | { status: "ready" }
+  | { status: "migrated"; legacySlug: string }
+  | { status: "ambiguous"; legacySlug: string }
+  | { status: "conflict"; legacySlug: string };
+
+export interface LegacyMigrationResult {
+  status: "migrated" | "already-migrated";
+  legacySlug: string;
+  projectId: string;
+}
+
+interface ProjectRecord {
+  version: 1;
+  id: string;
+  slug: string;
+  identityHash: string;
+  migration?: {
+    fromLegacySlug: string;
+    migratedAt: string;
+  };
+}
+
+type LegacyProof = "match" | "different" | "ambiguous";
 
 /** Storage errors */
 export class StorageError extends Error {
@@ -98,6 +126,7 @@ export class BrainStorage {
   private sessionsPath: string;
   private globalPath: string;
   private projectUpdates = new Map<string, Promise<ProjectContext>>();
+  private migrationQueue: Promise<unknown> = Promise.resolve();
 
   constructor() {
     const config = getConfig();
@@ -191,6 +220,139 @@ updatedAt: ${new Date().toISOString()}
     const dir = join(this.projectsPath, slug);
     mkdirSafe(dir);
     appendFileSync(join(dir, "remembered.md"), `- ${note}\n`, "utf8");
+  }
+
+  /**
+   * Resolve identity migration before reading or writing memory. Legacy memory is
+   * copied only when its own metadata proves it belongs to this project; ambiguous
+   * old files stay untouched and are never injected.
+   */
+  async prepareProject(project: ProjectInfo): Promise<ProjectPreparation> {
+    return this.serializeMigration(async () => {
+      if (!isSafeStorageName(project.id)) {
+        throw new StorageError(`Invalid project id: ${project.id}`, "INVALID_PROJECT_SLUG");
+      }
+      const targetDir = join(this.projectsPath, project.id);
+      if (hasDurableProjectFiles(targetDir)) return { status: "ready" as const };
+
+      const legacySlug = project.legacySlug;
+      if (!legacySlug || legacySlug === project.id || !isSafeStorageName(legacySlug)) {
+        return { status: "ready" as const };
+      }
+      const legacyDir = join(this.projectsPath, legacySlug);
+      if (!hasDurableProjectFiles(legacyDir)) return { status: "ready" as const };
+
+      const proof = legacyIdentityProof(legacyDir, project);
+      if (proof === "different") return { status: "ready" as const };
+      if (proof === "ambiguous") return { status: "ambiguous" as const, legacySlug };
+
+      const otherMapping = this.findLegacyMapping(legacySlug, project.id);
+      if (otherMapping || existsSync(targetDir)) {
+        return { status: "conflict" as const, legacySlug };
+      }
+      this.copyLegacyProject(legacyDir, targetDir, project, legacySlug);
+      return { status: "migrated" as const, legacySlug };
+    });
+  }
+
+  /**
+   * Explicitly attach a legacy slug directory to a detected project. Used when old
+   * memory lacks provenance metadata. Never overwrites existing project memory.
+   */
+  async migrateLegacyProject(project: ProjectInfo, legacySlug: string): Promise<LegacyMigrationResult> {
+    return this.serializeMigration(async () => {
+      if (!isSafeStorageName(project.id)) {
+        throw new StorageError(`Invalid project id: ${project.id}`, "INVALID_PROJECT_SLUG");
+      }
+      if (!isSafeStorageName(legacySlug)) {
+        throw new StorageError(`Invalid legacy project slug: ${legacySlug}`, "INVALID_PROJECT_SLUG");
+      }
+      if (legacySlug === project.id) {
+        throw new StorageError("Legacy slug and project id are identical.", "LEGACY_SAME_PROJECT");
+      }
+      const legacyDir = join(this.projectsPath, legacySlug);
+      if (!hasDurableProjectFiles(legacyDir)) {
+        throw new StorageError(`Legacy project memory not found: ${legacySlug}`, "NOT_FOUND", legacyDir);
+      }
+      if (legacyIdentityProof(legacyDir, project) === "different") {
+        throw new StorageError("Legacy memory belongs to a different project identity.", "LEGACY_IDENTITY_MISMATCH");
+      }
+      const otherMapping = this.findLegacyMapping(legacySlug, project.id);
+      if (otherMapping) {
+        throw new StorageError(`Legacy memory is already mapped to ${otherMapping}.`, "LEGACY_ALREADY_MAPPED");
+      }
+
+      const targetDir = join(this.projectsPath, project.id);
+      const currentHash = projectIdentityHash(project.identity);
+      if (hasDurableProjectFiles(targetDir)) {
+        const record = readProjectRecord(targetDir);
+        if (record?.identityHash === currentHash && record.migration?.fromLegacySlug === legacySlug) {
+          return { status: "already-migrated" as const, legacySlug, projectId: project.id };
+        }
+        throw new StorageError("Target project already has memory; refusing to overwrite.", "PROJECT_EXISTS", targetDir);
+      }
+      if (existsSync(targetDir)) {
+        const entries = readdirSync(targetDir);
+        if (entries.some(name => name !== PROJECT_RECORD_FILENAME)) {
+          throw new StorageError("Target project directory is not empty; refusing to overwrite.", "PROJECT_EXISTS", targetDir);
+        }
+        rmSync(targetDir, { recursive: true, force: true });
+      }
+
+      this.copyLegacyProject(legacyDir, targetDir, project, legacySlug);
+      return { status: "migrated" as const, legacySlug, projectId: project.id };
+    });
+  }
+
+  /** Serialize legacy migration checks/copies so parallel sessions cannot duplicate or race. */
+  private serializeMigration<T>(task: () => Promise<T> | T): Promise<T> {
+    const result = this.migrationQueue.catch(() => undefined).then(task);
+    this.migrationQueue = result.catch(() => undefined);
+    return result;
+  }
+
+  private findLegacyMapping(legacySlug: string, currentId: string): string | null {
+    if (!existsSync(this.projectsPath)) return null;
+    for (const entry of readdirSync(this.projectsPath, { withFileTypes: true })) {
+      if (!entry.isDirectory() || entry.name === legacySlug || entry.name === currentId) continue;
+      const record = readProjectRecord(join(this.projectsPath, entry.name));
+      if (record?.migration?.fromLegacySlug === legacySlug && isSafeStorageName(record.id)) {
+        return record.id;
+      }
+    }
+    return null;
+  }
+
+  private copyLegacyProject(legacyDir: string, targetDir: string, project: ProjectInfo, legacySlug: string): void {
+    const stagingDir = join(this.rootPath, `.migrating-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}`);
+    try {
+      mkdirSafe(stagingDir);
+      for (const name of DURABLE_PROJECT_FILES) {
+        const source = join(legacyDir, name);
+        if (existsSync(source)) copyFileSync(source, join(stagingDir, name));
+      }
+      const record: ProjectRecord = {
+        version: 1,
+        id: project.id,
+        slug: project.slug,
+        identityHash: projectIdentityHash(project.identity),
+        migration: {
+          fromLegacySlug: legacySlug,
+          migratedAt: new Date().toISOString(),
+        },
+      };
+      writeFileSync(join(stagingDir, PROJECT_RECORD_FILENAME), `${JSON.stringify(record, null, 2)}\n`, "utf8");
+      mkdirSafe(this.projectsPath);
+      renameSync(stagingDir, targetDir);
+    } catch (error) {
+      try { rmSync(stagingDir, { recursive: true, force: true }); } catch { /* staging is disposable */ }
+      throw new StorageError(
+        `Failed to migrate legacy project memory: ${legacySlug}`,
+        "MIGRATION_FAILED",
+        targetDir,
+        error instanceof Error ? error : new Error(String(error))
+      );
+    }
   }
 
   /** Append a session record without changing earlier entries. Returns false if already logged. */
@@ -460,6 +622,74 @@ updatedAt: ${new Date().toISOString()}
 
 function isSafeStorageName(value: string): boolean {
   return /^[\w-]+$/.test(value);
+}
+
+function hasDurableProjectFiles(dir: string): boolean {
+  return DURABLE_PROJECT_FILES.some(name => existsSync(join(dir, name)));
+}
+
+function readProjectRecord(dir: string): ProjectRecord | null {
+  const path = join(dir, PROJECT_RECORD_FILENAME);
+  if (!existsSync(path)) return null;
+  try {
+    const parsed: unknown = JSON.parse(readFileSafe(path));
+    return parsed && typeof parsed === "object" ? parsed as ProjectRecord : null;
+  } catch {
+    return null;
+  }
+}
+
+function readContextAttributes(dir: string): Record<string, unknown> | null {
+  const path = join(dir, "context.md");
+  if (!existsSync(path)) return null;
+  const content = readFileSafe(path);
+  if (!content.startsWith(FRONTMATTER_DELIMITER)) return null;
+  const end = content.indexOf(FRONTMATTER_DELIMITER, FRONTMATTER_DELIMITER.length);
+  if (end === -1) return null;
+  try {
+    const parsed: unknown = parse(content.slice(FRONTMATTER_DELIMITER.length, end));
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? parsed as Record<string, unknown>
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Prove whether a legacy directory belongs to the current identity from metadata it carries. */
+function legacyIdentityProof(dir: string, project: ProjectInfo): LegacyProof {
+  const currentHash = projectIdentityHash(project.identity);
+  const record = readProjectRecord(dir);
+  if (record) {
+    const legacyIdentity = (record as unknown as Record<string, unknown>).identity;
+    const candidate = record.identityHash
+      || (typeof legacyIdentity === "string" && legacyIdentity ? projectIdentityHash(legacyIdentity) : "");
+    if (candidate) return candidate === currentHash ? "match" : "different";
+  }
+
+  const attributes = readContextAttributes(dir);
+  if (attributes) {
+    const hashes = ["identityHash"];
+    for (const key of hashes) {
+      const value = attributes[key];
+      if (typeof value === "string" && value) {
+        return value === currentHash ? "match" : "different";
+      }
+    }
+    if (typeof attributes.identity === "string" && attributes.identity) {
+      return projectIdentityHash(attributes.identity) === currentHash ? "match" : "different";
+    }
+    if (typeof attributes.gitRemote === "string" && attributes.gitRemote) {
+      if (!project.identity.startsWith("git:")) return "different";
+      const normalized = `git:${normalizeGitRemote(attributes.gitRemote, project.rootPath)}`;
+      return normalized === project.identity ? "match" : "different";
+    }
+    if (typeof attributes.rootPath === "string" && attributes.rootPath) {
+      if (!project.identity.startsWith("path:")) return "different";
+      return `path:${canonicalRootPath(attributes.rootPath)}` === project.identity ? "match" : "different";
+    }
+  }
+  return "ambiguous";
 }
 
 function formatSessionLogEntry(meta: SessionMeta, knowledge?: Partial<ExtractedKnowledge>): string {

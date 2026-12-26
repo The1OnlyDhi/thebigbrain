@@ -19,12 +19,13 @@ it("budgets the complete memory block and keeps useful project entries ahead of 
   const { storage } = await import("../../src/storage/index.js");
   const { detectProject } = await import("../../src/project-detection/index.js");
   const { handleSessionStart } = await import("../../src/hooks/session-start.js");
-  const { slug } = detectProject(root);
+  const project = detectProject(root);
+  const projectId = project.id;
   const padding = "🧠".repeat(60);
   await storage.writeTaste(`- Package manager: pnpm\n${Array(30).fill(padding).join("\n")}`);
-  for (let i = 0; i < 12; i++) storage.appendProjectNote(slug, `Old note ${i}: ${padding}`);
-  storage.appendProjectNote(slug, "Release codename: ORBIT");
-  await storage.updateProjectContext(slug, {
+  for (let i = 0; i < 12; i++) storage.appendProjectNote(projectId, `Old note ${i}: ${padding}`);
+  storage.appendProjectNote(projectId, "Release codename: ORBIT");
+  await storage.updateProjectContext(projectId, {
     context: ["Integration runs on Windows.", ...Array(40).fill(padding)].join("\n"),
     facts: [{ topic: "Validation library", value: "Zod" }],
     gotchas: [{ title: "SQLite lock", description: "Close the app before migration.", severity: "medium", relatedFiles: [] }],
@@ -58,7 +59,7 @@ it("budgets the complete memory block and keeps useful project entries ahead of 
 
   const { handleSessionEnd } = await import("../../src/hooks/session-end.js");
   await handleSessionEnd({
-    id: sessionID, projectSlug: slug, startedAt: new Date().toISOString(),
+    id: sessionID, projectSlug: projectId, startedAt: new Date().toISOString(),
     commands: [], filesEdited: [], errors: [], workingDirectory: root,
   });
   assert.equal(storage.readSessionContext(sessionID), "");

@@ -25,9 +25,11 @@ it("captures a completed chat into project memory and appends the session log on
   const { captureChatSession } = await import("../../src/hooks/capture.js");
   const { storage } = await import("../../src/storage/index.js");
   const { handleSessionStart } = await import("../../src/hooks/session-start.js");
+  const { detectProject } = await import("../../src/project-detection/index.js");
 
   const projectDir = join(root, "capture-project");
   mkdirSync(projectDir);
+  const projectId = detectProject(projectDir).id;
   const sessionID = "ses_capture-1";
   const email = "chat-owner@example.test";
   let messages = [
@@ -78,12 +80,12 @@ it("captures a completed chat into project memory and appends the session log on
   assert.equal(await captureChatSession(ctx, sessionID), true);
   assert.equal(fetchMock.mock.callCount(), 1);
 
-  const context = await storage.readProjectContext("capture-project");
+  const context = await storage.readProjectContext(projectId);
   assert.equal(context?.decisions[0]?.decision, "Keep drafts for 37 days");
   assert.equal(context?.sessionIndex[0]?.id, sessionID);
   assert.equal(context?.sessionIndex[0]?.summary, "Configured retention. Owner [REDACTED_EMAIL]");
 
-  const log = storage.readSessionLog("capture-project");
+  const log = storage.readSessionLog(projectId);
   assert.equal(log.match(new RegExp(`<!-- session:${sessionID} -->`, "g"))?.length, 1);
   assert.match(log, /Keep drafts for 37 days/);
   assert.doesNotMatch(log, /chat-owner@example\.test/);
@@ -122,9 +124,9 @@ it("captures a completed chat into project memory and appends the session log on
   };
   assert.equal(await captureChatSession(ctx, sessionID), true);
   assert.equal(fetchMock.mock.callCount(), 2);
-  const updated = await storage.readProjectContext("capture-project");
+  const updated = await storage.readProjectContext(projectId);
   assert.deepEqual(updated?.decisions.map(decision => decision.title).sort(), ["Draft retention", "Local storage"]);
-  assert.equal(storage.readSessionLog("capture-project").match(new RegExp(`<!-- session:${sessionID} -->`, "g"))?.length, 1);
+  assert.equal(storage.readSessionLog(projectId).match(new RegExp(`<!-- session:${sessionID} -->`, "g"))?.length, 1);
 
   // Child sessions and incomplete chats are skipped.
   const childCtx = { ...ctx, session: { ...ctx.session, get: async () => ({ id: "ses_child", parentID: sessionID }) } };

@@ -1,6 +1,10 @@
-import { Plugin } from "@opencode/plugin";
+// Type-only: Plugin.define is an identity helper, and a runtime import would put
+// @opencode/plugin's transitive npm tooling in production dependencies.
+import type * as OpenCodePlugin from "@opencode/plugin";
 
-export default Plugin.define({
+type PluginDefinition = Parameters<(typeof OpenCodePlugin.Plugin)["define"]>[0];
+
+const plugin: PluginDefinition = {
   id: "thebigbrain",
   async setup(ctx) {
     await ctx.command.transform(editor => {
@@ -38,16 +42,17 @@ export default Plugin.define({
 
           const { detectProject } = await import("../project-detection/index.js");
           const session = await ctx.session.get({ sessionID });
-          const { slug } = detectProject(session.location.directory);
-          if (!slug) throw new Error("Could not identify this project.");
+          const project = detectProject(session.location.directory);
+          if (!project.id) throw new Error("Could not identify this project.");
 
           const { redactor } = await import("../privacy/index.js");
           const clean = redactor.redact(note).replace(/\s+/g, " ").trim();
           if (!clean) throw new Error("Nothing remained after redaction.");
 
           const { storage } = await import("../storage/index.js");
-          if (!storage.readProjectNotes(slug).split(/\r?\n/).includes(`- ${clean}`)) {
-            storage.appendProjectNote(slug, clean);
+          await storage.prepareProject(project);
+          if (!storage.readProjectNotes(project.id).split(/\r?\n/).includes(`- ${clean}`)) {
+            storage.appendProjectNote(project.id, clean);
           }
           await ctx.session.synthetic({ sessionID, text: "TheBigBrain saved a note for this project." });
         },
@@ -103,4 +108,6 @@ export default Plugin.define({
     });
     return () => lifecycle.abort();
   },
-});
+};
+
+export default plugin;

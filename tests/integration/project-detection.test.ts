@@ -2,7 +2,7 @@
 
 import { describe, it, beforeEach, afterEach } from "node:test";
 import { strict as assert } from "node:assert";
-import { detectProject, slugifyGitRemote, slugify } from "../../src/project-detection/index.js";
+import { detectProject, normalizeGitRemote, slugifyGitRemote, slugify } from "../../src/project-detection/index.js";
 import { join } from "path";
 import { tmpdir } from "os";
 import { mkdirSync, rmSync, writeFileSync } from "fs";
@@ -201,6 +201,71 @@ describe("project-detection integration", () => {
     it("handles multiple slashes in path", () => {
       const slug = slugifyGitRemote("https://github.com/owner/repo/sub/path.git");
       assert.strictEqual(slug, "owner-repo-sub-path");
+    });
+  });
+
+  describe("stable project identity", () => {
+    it("keeps readable slug compatibility while separating identical slugs on different remotes", () => {
+      const first = join(testBaseDir, "first");
+      const second = join(testBaseDir, "second");
+      mkdirSync(first, { recursive: true });
+      mkdirSync(second, { recursive: true });
+      createGitRepo(first, "https://github.com/acme-tools/app.git");
+      createGitRepo(second, "https://github.com/acme/tools-app.git");
+
+      const a = detectProject(first);
+      const b = detectProject(second);
+      assert.equal(a.slug, "acme-tools-app");
+      assert.equal(b.slug, "acme-tools-app");
+      assert.notEqual(a.identity, b.identity);
+      assert.notEqual(a.id, b.id);
+      assert.match(a.id, /^acme-tools-app-[a-f0-9]{16}$/);
+    });
+
+    it("treats HTTPS, SSH, and SCP forms of the same host and namespace as one identity", () => {
+      const forms = [
+        "https://github.com/Owner/Repo.git",
+        "https://user:token@github.com/Owner/Repo.git",
+        "git@github.com:Owner/Repo.git",
+        "ssh://git@github.com/Owner/Repo.git",
+      ];
+      const normalized = forms.map(remote => normalizeGitRemote(remote));
+      assert.deepEqual(normalized, Array(4).fill("github.com/Owner/Repo"));
+    });
+
+    it("distinguishes host, port, case-sensitive path, and namespace boundaries", () => {
+      assert.notEqual(
+        normalizeGitRemote("https://github.com/owner/repo.git"),
+        normalizeGitRemote("https://gitlab.com/owner/repo.git")
+      );
+      assert.notEqual(
+        normalizeGitRemote("https://github.com:8443/owner/repo.git"),
+        normalizeGitRemote("https://github.com/owner/repo.git")
+      );
+      assert.notEqual(
+        normalizeGitRemote("https://github.com/Owner/repo.git"),
+        normalizeGitRemote("https://github.com/owner/repo.git")
+      );
+      assert.notEqual(
+        normalizeGitRemote("https://github.com/a-b/c.git"),
+        normalizeGitRemote("https://github.com/a/b-c.git")
+      );
+    });
+
+    it("uses canonical root paths for projects without a remote", () => {
+      const first = join(testBaseDir, "one", "shared-name");
+      const second = join(testBaseDir, "two", "shared-name");
+      mkdirSync(first, { recursive: true });
+      mkdirSync(second, { recursive: true });
+
+      const a = detectProject(first);
+      const b = detectProject(second);
+      assert.equal(a.slug, "shared-name");
+      assert.equal(b.slug, "shared-name");
+      assert.match(a.identity, /^path:/);
+      assert.notEqual(a.identity, b.identity);
+      assert.notEqual(a.id, b.id);
+      assert.equal(detectProject(join(first, ".", "nested", "..")).id, a.id);
     });
   });
 

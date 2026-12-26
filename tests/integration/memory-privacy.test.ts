@@ -10,7 +10,7 @@ it("redacts session files, Gemini payloads and replies, and recalled Markdown", 
   const configPath = join(root, "config.json");
   writeFileSync(configPath, JSON.stringify({
     storage: { rootPath: root },
-    extraction: { enabled: true, ruleBased: false, llmBased: true },
+    extraction: { enabled: true, ruleBased: true, llmBased: true },
     privacy: { enabled: true },
     hooks: { enabled: true },
   }));
@@ -33,7 +33,7 @@ it("redacts session files, Gemini payloads and replies, and recalled Markdown", 
   const timestamp = new Date().toISOString();
   const meta = {
     id: "privacy-test",
-    projectSlug: detectProject(root).slug,
+    projectSlug: detectProject(root).id,
     startedAt: timestamp,
     commands: [{ command: `echo ${apiKey}`, timestamp }],
     filesEdited: [{ path: join(root, `notes-${email}.md`), operation: "edit" as const, timestamp }],
@@ -91,13 +91,34 @@ it("redacts session files, Gemini payloads and replies, and recalled Markdown", 
       }) }] } }],
     });
   });
-  await runExtraction(meta, "User: Keep drafts for seven days. Owner: transcript@example.test");
+  const labeledSecret = "synthetic-labeled-fixture";
+  await runExtraction(meta, [
+    "User: Keep drafts for seven days. Owner: transcript@example.test",
+    `Remember password: ${labeledSecret}`,
+    "Remember validation library: Zod",
+  ].join("\n"));
   assert.equal(fetchMock.mock.callCount(), 1);
+  const payload = String(fetchMock.mock.calls[0]?.arguments[1]?.body);
+  assert.ok(!payload.includes(labeledSecret), "Gemini evidence must redact the labeled value");
+  assert.match(payload, /\[REDACTED_PASSWORD\]/);
   const extracted = await storage.readExtractedKnowledge(meta.id);
   assert.equal(extracted?.summary, "Contact [REDACTED_EMAIL]");
   assert.equal(extracted?.patterns[0]?.name, "draft-retention");
   assert.equal((await storage.readProjectContext(meta.projectSlug))?.sessionIndex[0]?.summary, "Contact [REDACTED_EMAIL]");
   assert.equal(storage.readSessionLog(meta.projectSlug).match(/<!-- session:privacy-test -->/g)?.length, 1);
+  const savedExtraction = readFileSync(join(root, "sessions", `${meta.id}.extracted.json`), "utf8");
+  const savedContext = readFileSync(join(root, "projects", meta.projectSlug, "context.md"), "utf8");
+  const recalled = (await handleSessionStart(root)).systemPromptAddition;
+  for (const [surface, text] of Object.entries({
+    "session metadata": session,
+    "extracted JSON": savedExtraction,
+    "project Markdown": savedContext,
+    "session log": storage.readSessionLog(meta.projectSlug),
+    recall: recalled,
+  })) {
+    assert.ok(!text.includes(labeledSecret), `${surface} must not contain the labeled value`);
+  }
+  assert.match(recalled, /Validation library: Zod/);
 
   const fresh = { ...meta, id: "fresh-session", projectSlug: "fresh-project", durationMs: 12345 };
   await storage.writeSession(fresh);

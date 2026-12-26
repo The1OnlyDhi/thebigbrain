@@ -224,6 +224,29 @@ program
   });
 
 program
+  .command("migrate-legacy <legacySlug>")
+  .description("Attach legacy project memory lacking identity metadata to the detected project")
+  .option("-c, --cwd <path>", "Working directory", process.cwd())
+  .action(async (legacySlug: string, options) => {
+    if (!/^[\w-]+$/.test(legacySlug)) {
+      console.error("Invalid legacy project slug.");
+      process.exitCode = 1;
+      return;
+    }
+    const project = detectProject(options.cwd);
+    const { storage } = await import("../storage/index.js");
+    try {
+      const result = await storage.migrateLegacyProject(project, legacySlug);
+      console.log(result.status === "migrated"
+        ? `Migrated legacy memory ${result.legacySlug} to ${result.projectId}.`
+        : `Legacy memory ${result.legacySlug} is already attached to ${result.projectId}.`);
+    } catch (error) {
+      console.error(`Migration failed: ${(error as Error).message}`);
+      process.exitCode = 1;
+    }
+  });
+
+program
   .command("show <project>")
   .description("Show project context, taste, and recent sessions")
   .action(async (projectSlug: string) => {
@@ -236,8 +259,20 @@ program
 
     const { storage } = await import("../storage/index.js");
     const { redactor } = await import("../privacy/index.js");
-    const saved = await storage.readProjectContext(projectSlug);
-    const notes = redactor.redact(storage.readProjectNotes(projectSlug)).trim();
+    let storageId = projectSlug;
+    const projects = await storage.listProjects();
+    if (!projects.includes(storageId)) {
+      const idPattern = new RegExp(`^${projectSlug}-[a-f0-9]{16}$`);
+      const matches = projects.filter(name => idPattern.test(name));
+      if (matches.length > 1) {
+        console.error(`Multiple projects share this slug. Use one of: ${matches.join(", ")}`);
+        process.exitCode = 1;
+        return;
+      }
+      if (matches.length === 1 && matches[0]) storageId = matches[0];
+    }
+    const saved = await storage.readProjectContext(storageId);
+    const notes = redactor.redact(storage.readProjectNotes(storageId)).trim();
     if (!saved && !notes) {
       console.error(chalk.red("Project not found"));
       process.exitCode = 1;
